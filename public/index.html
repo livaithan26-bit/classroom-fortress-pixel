@@ -3,60 +3,90 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>학급 20인 레트로 픽셀 포트리스</title>
+  <title>학급 20인 카툰 포트리스</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="/socket.io/socket.io.js"></script>
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=Jua&display=swap');
     body {
-      font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
-      background-color: #111827;
+      font-family: 'Jua', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+      background: radial-gradient(circle at 20% 0%, #5b47a8 0%, #3a2d73 50%, #2a2059 100%);
       color: #f8fafc;
       user-select: none;
       overflow-x: hidden;
+      letter-spacing: 0.01em;
     }
+    .font-extrabold, .font-bold { font-weight: 400 !important; }
     .pixel-font {
-      font-family: 'Press Start 2P', 'Malgun Gothic', monospace;
+      font-family: 'Jua', 'Malgun Gothic', sans-serif;
+      font-size: 1.6em;
+      letter-spacing: 0.02em;
+      text-shadow: 0 3px 0 #2a1d45;
     }
     .pixel-box {
-      background: #1e293b;
-      border: 3px solid #475569;
-      box-shadow: 4px 4px 0 #020617;
+      background: #4a3a8c;
+      border: 3px solid #2a1d45;
+      border-radius: 22px;
+      box-shadow: 0 6px 0 #2a1d45;
     }
     .pixel-btn {
-      border: 2px solid #0f172a;
-      box-shadow: 3px 3px 0 #020617;
-      transition: transform 0.06s ease, box-shadow 0.06s ease;
+      border: 3px solid #2a1d45;
+      border-radius: 14px;
+      box-shadow: 0 4px 0 #2a1d45;
+      transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.1s;
     }
+    .pixel-btn:hover:not(:disabled) { filter: brightness(1.08); transform: translateY(-1px); }
     .pixel-btn:active:not(:disabled) {
-      transform: translate(2px, 2px);
-      box-shadow: 1px 1px 0 #020617;
+      transform: translateY(3px);
+      box-shadow: 0 1px 0 #2a1d45;
     }
     .pixel-btn:disabled {
       opacity: 0.45;
       cursor: not-allowed;
     }
+    main [class*="border"], header [class*="border"], #canvasWrap, input {
+      border-radius: 14px;
+    }
+    main [class*="border-2"] { border-color: #2a1d45 !important; }
+    #canvasWrap {
+      border: 4px solid #2a1d45 !important;
+      border-radius: 20px;
+      box-shadow: 0 6px 0 #2a1d45;
+    }
+    header { border-bottom: 4px solid #2a1d45 !important; background: #6a54c4 !important; }
     canvas {
       display: block;
-      image-rendering: pixelated;
-      image-rendering: crisp-edges;
       touch-action: none;
     }
     .keycap {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      padding: 0.1rem 0.45rem;
-      font-size: 0.72rem;
-      font-weight: 800;
-      background: #0f172a;
-      border: 2px solid #64748b;
-      box-shadow: 2px 2px 0 #020617;
-      color: #fde047;
+      padding: 0.1rem 0.5rem;
+      font-size: 0.8rem;
+      background: #fef3c7;
+      border: 2px solid #2a1d45;
+      border-radius: 8px;
+      box-shadow: 0 2px 0 #2a1d45;
+      color: #2a1d45;
     }
-    ::-webkit-scrollbar { width: 6px; }
-    ::-webkit-scrollbar-track { background: #0f172a; }
-    ::-webkit-scrollbar-thumb { background: #475569; }
+    ::-webkit-scrollbar { width: 8px; }
+    ::-webkit-scrollbar-track { background: #141b33; }
+    ::-webkit-scrollbar-thumb { background: #4b5d94; border-radius: 8px; }
+
+    /* cute pastel overrides for dark tailwind panels */
+    .bg-slate-900, .bg-slate-950, [class*="bg-slate-900\/"], [class*="bg-slate-950\/"], .bg-\[\#0f172a\], .bg-\[\#1e293b\], .bg-\[\#020617\] { background-color: #3a2c72 !important; }
+    .bg-slate-800, .bg-slate-700 { background-color: #5a48a6 !important; }
+    .bg-slate-700:hover, .bg-slate-600 { background-color: #6a57b8 !important; }
+    .text-slate-300, .text-slate-400 { color: #d9d0ff !important; }
+    .bg-amber-400 { background-color: #ffd166 !important; }
+    .bg-emerald-500 { background-color: #5ee0a0 !important; }
+    .bg-indigo-600, [class*="bg-indigo-600\/"] { background-color: #ff8fc7 !important; color: #2a1d45 !important; }
+    .bg-indigo-600 *, [class*="bg-indigo-600\/"] * { color: #2a1d45 !important; }
+    [class*="bg-cyan-500\/"] { background-color: #7fd8ff !important; }
+    [class*="bg-cyan-500\/"] * { color: #2a1d45 !important; }
+    input { background: #ffffff !important; color: #2a1d45 !important; border: 3px solid #2a1d45 !important; }
+    input::placeholder { color: #9a8fc0; }
   </style>
 </head>
 <body class="min-h-screen flex flex-col bg-[#0f172a]">
@@ -65,18 +95,18 @@
   <header class="w-full bg-[#1e293b] border-b-4 border-[#020617] px-3 py-2 flex flex-wrap items-center justify-between gap-2 z-30">
     <div class="flex items-center gap-3">
       <div class="w-9 h-9 bg-amber-400 border-2 border-slate-950 shadow-[3px_3px_0_#020617] flex items-center justify-center pixel-font text-slate-950 text-sm">
-        FP
+        💥
       </div>
       <div>
-        <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-amber-300">PIXEL FORTRESS 20</h1>
-        <p class="text-[11px] text-slate-300">16비트 레트로 학급 멀티플레이 · 동시 조준(20초) → 순차 발사</p>
+        <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-amber-300">카툰 포트리스 20</h1>
+        <p class="text-[11px] text-slate-300">우리 반 탱크 대작전 · 동시 조준(20초) → 순차 발사</p>
       </div>
     </div>
 
     <div class="flex items-center gap-2">
       <span id="headerRoomBadge" class="hidden px-2.5 py-1 bg-slate-900 border-2 border-amber-400 text-amber-300 text-xs font-extrabold tracking-wider"></span>
       <button id="btnMute" class="pixel-btn px-2.5 py-1 bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold">
-        🔊 8-BIT SFX ON
+        🔊 효과음 ON
       </button>
     </div>
   </header>
@@ -101,7 +131,7 @@
 
     <div class="pixel-box p-5 sm:p-6 flex flex-col gap-5">
       <div class="text-center">
-        <div class="pixel-font text-amber-400 text-base sm:text-lg mb-1">CLASSROOM FORTRESS</div>
+        <div class="pixel-font text-amber-400 text-base sm:text-lg mb-1">카툰 포트리스</div>
         <p class="text-xs text-slate-300">교사가 방을 만들고, 학생들은 4자리 방 코드로 바로 입장하세요.</p>
       </div>
 

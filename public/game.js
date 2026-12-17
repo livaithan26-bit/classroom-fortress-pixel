@@ -3,7 +3,8 @@
   const $ = (id) => document.getElementById(id);
 
   // ==================== CONSTANTS ====================
-  const WORLD_W = 1600;
+  const WORLD_W = 3200;
+  const WSCALE = WORLD_W / 1600;
   const WORLD_H = 720;
   const GRAVITY = 290;
   const TANK_RADIUS = 14;
@@ -635,7 +636,7 @@
   const SCENES = {
     meadow: {
       sky: ['#5aa9ff', '#9fd4ff', '#e9f7ff'],
-      sun: { x: 1330, y: 120, r: 46, col: '#ffe680', glow: 'rgba(255,236,150,0.5)', face: true },
+      sun: { x: WORLD_W * 0.83, y: 120, r: 46, col: '#ffe680', glow: 'rgba(255,236,150,0.5)', face: true },
       far: { col: '#b4c6f2', cap: '#ffffff', base: 430, amp: 150, seed: 1 },
       mid: { col: '#86d69a', base: 520, amp: 60, seed: 7, trees: '#55b872' },
       clouds: 6, cloudCol: 'rgba(255,255,255,0.92)', cloudShade: 'rgba(203,222,240,0.9)',
@@ -654,7 +655,7 @@
     },
     islands: {
       sky: ['#0ea5e9', '#7dd3fc', '#e0f7ff'],
-      sun: { x: 1250, y: 95, r: 40, col: '#ffffff', glow: 'rgba(255,255,255,0.5)' },
+      sun: { x: WORLD_W * 0.78, y: 95, r: 40, col: '#ffffff', glow: 'rgba(255,255,255,0.5)' },
       sea: { y: 640, col: '#1d72c4', deep: '#0b3d7a', foam: 'rgba(255,255,255,0.7)' },
       floaters: true,
       clouds: 9, cloudCol: 'rgba(255,255,255,0.95)', cloudShade: 'rgba(200,230,250,0.9)',
@@ -767,7 +768,7 @@
   function drawWorldBackdrop(sc, now, parallaxCam) {
     // sky objects
     if (sc.stars) {
-      for (let i = 0; i < sc.stars; i++) {
+      for (let i = 0; i < sc.stars * WSCALE; i++) {
         const tw = 0.5 + 0.5 * Math.sin(now * 0.002 + i);
         ctx.fillStyle = `rgba(255,255,255,${0.35 + 0.5 * tw * hash01(i + 9)})`;
         const s = hash01(i + 3) > 0.85 ? 3 : 2;
@@ -795,7 +796,7 @@
       ctx.beginPath(); ctx.arc(sc.sun.x, sc.sun.y, sc.sun.r, 0, Math.PI * 2); ctx.fill(); if (sc.sun.face) ctx.stroke();
       if (sc.sun.face) drawFace(sc.sun.x, sc.sun.y + 4, sc.sun.r / 46, true);
     }
-    for (let i = 0; i < sc.clouds; i++) {
+    for (let i = 0; i < sc.clouds * WSCALE; i++) {
       const drift = (now * 0.006 * (0.5 + hash01(i + 77))) % (WORLD_W + 300);
       const cx = ((hash01(i + 21) * (WORLD_W + 300) + drift) % (WORLD_W + 300)) - 150;
       const cy = 70 + hash01(i + 33) * 200;
@@ -804,7 +805,7 @@
     if (sc.smoke) {
       for (let i = 0; i < 7; i++) {
         const t = ((now * 0.00004 + i / 7) % 1);
-        const x = 520 + i * 90 + Math.sin(now * 0.0004 + i) * 30;
+        const x = WORLD_W * 0.33 + i * 90 * WSCALE + Math.sin(now * 0.0004 + i) * 30;
         const y = 260 - t * 240;
         ctx.fillStyle = `rgba(40,20,20,${0.45 * (1 - t)})`;
         ctx.beginPath(); ctx.arc(x, y, 40 + t * 90, 0, Math.PI * 2); ctx.fill();
@@ -815,7 +816,7 @@
     ctx.translate(parallaxCam * 0.55, 0);
     if (sc.far) drawRidge(sc.far, 12, now);
     if (sc.floaters) {
-      [[250, 250, 1.0], [700, 190, 0.75], [1150, 270, 0.9], [1480, 200, 0.6]].forEach(([fx, fy, s], i) => {
+      [[250, 250, 1.0], [700, 190, 0.75], [1150, 270, 0.9], [1480, 200, 0.6]].flatMap(([fx, fy, s]) => Array.from({ length: Math.ceil(WSCALE) }, (_, k) => [fx + k * 1600, fy + (k % 2) * 30, s])).forEach(([fx, fy, s], i) => {
         const y0 = fy + Math.sin(now * 0.0012 + i) * 6;
         // rocky underside
         const rg = ctx.createLinearGradient(0, y0, 0, y0 + 90 * s);
@@ -911,7 +912,7 @@
       ctx.stroke();
     });
     // stones
-    for (let i = 0; i < 80; i++) {
+    for (let i = 0; i < 80 * WSCALE; i++) {
       const x = Math.floor(hash01(i) * WORLD_W);
       const y = top(x) + 30 + hash01(i + 400) * 220;
       if (y > WORLD_H + 20) continue;
@@ -930,7 +931,7 @@
       ctx.shadowColor = sc.cracks;
       ctx.shadowBlur = 10 * pulse;
       ctx.lineWidth = 2.5;
-      for (let i = 0; i < 26; i++) {
+      for (let i = 0; i < 26 * WSCALE; i++) {
         let x = hash01(i + 1200) * WORLD_W;
         let y = top(Math.floor(x)) + 22 + hash01(i + 1300) * 90;
         ctx.beginPath(); ctx.moveTo(x, y);
@@ -1003,7 +1004,7 @@
       ctx.fillRect(-40, sc.lava.y - 40, WORLD_W + 80, WORLD_H - sc.lava.y + 100);
     }
     if (sc.embers) {
-      for (let i = 0; i < 40; i++) {
+      for (let i = 0; i < 40 * WSCALE; i++) {
         const t = ((now * 0.00012 * (0.6 + hash01(i))) + hash01(i + 5)) % 1;
         const x = hash01(i + 60) * WORLD_W + Math.sin(now * 0.002 + i) * 12;
         const y = WORLD_H - t * WORLD_H * 0.9;

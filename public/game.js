@@ -521,6 +521,17 @@
             movedPos = true;
           }
         }
+        // A/D를 누르면 그 방향으로 탱크가 돌아섬 (포신 각도는 좌우 대칭으로 유지)
+        if (state.keys['KeyA'] || state.keys['ArrowLeft']) state.myFacingLeft = true;
+        if (state.keys['KeyD'] || state.keys['ArrowRight']) state.myFacingLeft = false;
+        if ((state.keys['KeyA'] || state.keys['ArrowLeft']) && me.angle < 90) {
+          me.angle = 180 - me.angle;
+          changed = true;
+        }
+        if ((state.keys['KeyD'] || state.keys['ArrowRight']) && me.angle > 90) {
+          me.angle = 180 - me.angle;
+          changed = true;
+        }
         if ((state.keys['KeyD'] || state.keys['ArrowRight']) && me.fuel > 0) {
           const nx = Math.min(WORLD_W - 24, me.x + 95 * dt);
           if (getTerrainY(me.x) - getTerrainY(nx) < 18) {
@@ -531,12 +542,15 @@
             movedPos = true;
           }
         }
+        const facingLeft = me.angle > 90 || (me.angle === 90 && state.myFacingLeft);
+        state.myFacingLeft = facingLeft;
         if (state.keys['KeyW'] || state.keys['ArrowUp']) {
-          me.angle = Math.min(180, me.angle + 72 * dt);
+          me.angle = facingLeft ? Math.max(90, me.angle - 60 * dt) : Math.min(90, me.angle + 60 * dt);
           changed = true;
         }
         if (state.keys['KeyS'] || state.keys['ArrowDown']) {
-          me.angle = Math.max(0, me.angle - 72 * dt);
+          me.angle = facingLeft ? Math.min(180, me.angle + 60 * dt) : Math.max(0, me.angle - 60 * dt);
+          if (me.angle === 90) me.angle = facingLeft ? 90.01 : 89.99;
           changed = true;
         }
         if (state.spaceCharging) {
@@ -549,10 +563,13 @@
           if (!state.camOverview) centerCameraOn(me.x, 0.14);
           updateHud();
         }
-        if (movedPos && now - state.lastMoveEmit > 90) {
+        // 이동뿐 아니라 각도·파워가 바뀔 때도 서버에 바로 알림 (시간 초과로 자동 발사될 때 대비)
+        if (changed && now - state.lastMoveEmit > 90) {
           state.lastMoveEmit = now;
-          socket.emit('player:move', { x: me.x, angle: me.angle, fuel: me.fuel });
+          socket.emit('player:move', { x: me.x, angle: me.angle, fuel: me.fuel, power: me.power });
         }
+        // 엔터를 안 눌러도 시간이 끝나기 직전에 현재 조준값으로 자동 확정
+        if (rem < 0.5) lockMyShot();
       }
     } else if (state.phase === 'firing') {
       const sdt = dt * state.playbackSpeed;
@@ -1506,7 +1523,7 @@
     $('myFuelText').textContent = `${fuelPct}%`;
     $('myFuelBar').style.width = `${fuelPct}%`;
 
-    $('angleReadout').textContent = `${Math.round(me.angle)}°`;
+    $('angleReadout').textContent = `${me.angle > 90 ? '◀ ' : '▶ '}${Math.round(me.angle > 90 ? 180 - me.angle : me.angle)}°`;
     $('powerReadout').textContent = `${Math.round(me.power)}%`;
     $('powerSlider').value = Math.round(me.power);
 

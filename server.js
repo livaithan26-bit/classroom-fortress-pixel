@@ -15,7 +15,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 app.get('/health', (_req, res) => res.status(200).send('OK'));
 
 // ==================== GAME CONSTANTS ====================
-const WORLD_W = 1600;
+const WORLD_W = 3200;
 const WORLD_H = 720;
 const GRAVITY = 290;
 const TANK_RADIUS = 14;
@@ -52,20 +52,18 @@ function generateTerrain(mapId) {
     const nx = x / WORLD_W;
     let y = 480;
     if (mapId === 'meadow') {
-      y = 470 + Math.sin(nx * Math.PI * 3) * 55 + Math.cos(nx * Math.PI * 7) * 24;
+      y = 470 + Math.sin(nx * Math.PI * 6) * 55 + Math.cos(nx * Math.PI * 13) * 24;
     } else if (mapId === 'cliffs') {
       const valley = Math.exp(-Math.pow((nx - 0.5) / 0.18, 2));
-      y = 330 + valley * 260 + Math.sin(nx * Math.PI * 10) * 16;
+      y = 330 + valley * 260 + Math.sin(nx * Math.PI * 20) * 16;
     } else if (mapId === 'islands') {
-      const p1 = Math.exp(-Math.pow((nx - 0.2) / 0.14, 2));
-      const p2 = Math.exp(-Math.pow((nx - 0.5) / 0.13, 2));
-      const p3 = Math.exp(-Math.pow((nx - 0.8) / 0.14, 2));
-      const lift = Math.max(p1, p2, p3);
-      y = 665 - lift * 290 + Math.sin(nx * Math.PI * 14) * 10;
+      let lift = 0;
+      [0.1, 0.3, 0.5, 0.7, 0.9].forEach(c => { lift = Math.max(lift, Math.exp(-Math.pow((nx - c) / 0.075, 2))); });
+      y = 665 - lift * 290 + Math.sin(nx * Math.PI * 26) * 10;
     } else if (mapId === 'volcano') {
       const peak = Math.exp(-Math.pow((nx - 0.5) / 0.22, 2));
       const crater = Math.exp(-Math.pow((nx - 0.5) / 0.06, 2));
-      y = 540 - peak * 270 + crater * 95 + Math.cos(nx * Math.PI * 8) * 14;
+      y = 540 - peak * 270 + crater * 95 + Math.cos(nx * Math.PI * 16) * 14;
     }
     h[x] = Math.round(Math.max(210, Math.min(WORLD_H - 18, y)));
   }

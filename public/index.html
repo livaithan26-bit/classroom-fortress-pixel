@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>학급 20인 레트로 픽셀 포트리스</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+    body {
+      font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+      background-color: #111827;
+      color: #f8fafc;
+      user-select: none;
+      overflow-x: hidden;
+    }
+    .pixel-font {
+      font-family: 'Press Start 2P', 'Malgun Gothic', monospace;
+    }
+    .pixel-box {
+      background: #1e293b;
+      border: 3px solid #475569;
+      box-shadow: 4px 4px 0 #020617;
+    }
+    .pixel-btn {
+      border: 2px solid #0f172a;
+      box-shadow: 3px 3px 0 #020617;
+      transition: transform 0.06s ease, box-shadow 0.06s ease;
+    }
+    .pixel-btn:active:not(:disabled) {
+      transform: translate(2px, 2px);
+      box-shadow: 1px 1px 0 #020617;
+    }
+    .pixel-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    canvas {
+      display: block;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      touch-action: none;
+    }
+    .keycap {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0.1rem 0.45rem;
+      font-size: 0.72rem;
+      font-weight: 800;
+      background: #0f172a;
+      border: 2px solid #64748b;
+      box-shadow: 2px 2px 0 #020617;
+      color: #fde047;
+    }
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #475569; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-[#0f172a]">
+
+  <!-- TOP BAR -->
+  <header class="w-full bg-[#1e293b] border-b-4 border-[#020617] px-3 py-2 flex flex-wrap items-center justify-between gap-2 z-30">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 bg-amber-400 border-2 border-slate-950 shadow-[3px_3px_0_#020617] flex items-center justify-center pixel-font text-slate-950 text-sm">
+        FP
+      </div>
+      <div>
+        <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-amber-300">PIXEL FORTRESS 20</h1>
+        <p class="text-[11px] text-slate-300">16비트 레트로 학급 멀티플레이 · 동시 조준(20초) → 순차 발사</p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <span id="headerRoomBadge" class="hidden px-2.5 py-1 bg-slate-900 border-2 border-amber-400 text-amber-300 text-xs font-extrabold tracking-wider"></span>
+      <button id="btnMute" class="pixel-btn px-2.5 py-1 bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold">
+        🔊 8-BIT SFX ON
+      </button>
+    </div>
+  </header>
+
+  <!-- ==================== 1. ENTRY VIEW ==================== -->
+  <main id="entryView" class="flex-1 w-full max-w-2xl mx-auto p-4 sm:p-8 flex flex-col justify-center gap-5">
+    <!-- Reconnect Banner (shown if localStorage has active session) -->
+    <div id="reconnectBanner" class="hidden pixel-box p-4 border-emerald-400 bg-emerald-950/60 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <div class="text-xs font-extrabold text-emerald-300">🔄 진행 중인 게임 기록이 있습니다!</div>
+        <div id="reconnectInfo" class="text-xs text-slate-200 mt-0.5"></div>
+      </div>
+      <div class="flex gap-2">
+        <button id="btnRejoinSaved" class="pixel-btn px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold">
+          기존 탱크로 재접속
+        </button>
+        <button id="btnClearSaved" class="pixel-btn px-2.5 py-2 bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-bold">
+          무시
+        </button>
+      </div>
+    </div>
+
+    <div class="pixel-box p-5 sm:p-6 flex flex-col gap-5">
+      <div class="text-center">
+        <div class="pixel-font text-amber-400 text-base sm:text-lg mb-1">CLASSROOM FORTRESS</div>
+        <p class="text-xs text-slate-300">교사가 방을 만들고, 학생들은 4자리 방 코드로 바로 입장하세요.</p>
+      </div>
+
+      <div>
+        <label class="block text-xs font-bold text-slate-300 mb-1.5">닉네임 (예: 교사 / 김민수)</label>
+        <input id="inputNickname" type="text" maxlength="14" placeholder="이름을 입력하세요" class="w-full px-3 py-2.5 bg-slate-900 border-2 border-slate-600 focus:border-amber-400 outline-none text-sm font-bold text-white" />
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <!-- Create Room (Teacher) -->
+        <div class="bg-slate-900/80 border-2 border-slate-700 p-4 flex flex-col justify-between gap-3">
+          <div>
+            <h2 class="text-sm font-extrabold text-amber-300">👑 방 만들기 (교사용)</h2>
+            <p class="text-[11px] text-slate-400 mt-1">방장이 되어 4자리 방 코드를 생성합니다. 대기실에서 학생에게 방장을 넘길 수도 있습니다.</p>
+          </div>
+          <button id="btnCreateRoom" class="pixel-btn w-full py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-sm">
+            새 방 만들기
+          </button>
+        </div>
+
+        <!-- Join Room (Students) -->
+        <div class="bg-slate-900/80 border-2 border-slate-700 p-4 flex flex-col justify-between gap-3">
+          <div>
+            <h2 class="text-sm font-extrabold text-cyan-300">🎮 방 입장하기 (학생용)</h2>
+            <input id="inputRoomCode" type="text" maxlength="4" placeholder="방 코드 4자리 (예: A7K2)" class="w-full mt-2 px-3 py-2 bg-slate-950 border-2 border-slate-600 focus:border-cyan-400 outline-none text-sm font-extrabold uppercase tracking-widest text-center text-cyan-300" />
+          </div>
+          <button id="btnJoinRoom" class="pixel-btn w-full py-2.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-extrabold text-sm">
+            코드로 입장
+          </button>
+        </div>
+      </div>
+
+      <p id="entryError" class="hidden text-center text-xs font-bold text-rose-400"></p>
+    </div>
+  </main>
+
+  <!-- ==================== 2. LOBBY VIEW ==================== -->
+  <main id="lobbyView" class="hidden flex-1 w-full max-w-6xl mx-auto p-3 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4">
+    <!-- Left Settings -->
+    <section class="lg:col-span-7 flex flex-col gap-4">
+      <div class="pixel-box p-4 sm:p-5 flex flex-col gap-4">
+        <div class="flex items-center justify-between flex-wrap gap-2">
+          <div>
+            <span class="text-xs font-bold text-amber-400">학생들에게 이 코드를 알려주세요</span>
+            <div class="flex items-center gap-2 mt-0.5">
+              <span id="lobbyCodeBig" class="pixel-font text-xl sm:text-2xl text-white tracking-widest">----</span>
+              <button id="btnCopyCode" class="pixel-btn px-2 py-1 bg-slate-700 hover:bg-slate-600 text-[11px] font-bold text-slate-100">복사</button>
+            </div>
+          </div>
+          <div id="lobbyHostBadge" class="px-3 py-1 bg-amber-400/15 border-2 border-amber-400 text-amber-300 text-xs font-extrabold">
+            👑 방장: -
+          </div>
+        </div>
+
+        <!-- Mode / Team Count / Turn Time -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="bg-slate-900 border-2 border-slate-700 p-2.5">
+            <div class="text-[11px] font-bold text-slate-400 mb-1.5">게임 모드</div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button id="btnModeTeam" class="pixel-btn py-1.5 text-xs font-extrabold bg-indigo-600 text-white">팀전</button>
+              <button id="btnModeFfa" class="pixel-btn py-1.5 text-xs font-extrabold bg-slate-800 text-slate-300">개인전</button>
+            </div>
+          </div>
+
+          <div id="teamCountBox" class="bg-slate-900 border-2 border-slate-700 p-2.5">
+            <div class="text-[11px] font-bold text-slate-400 mb-1.5">팀 수 (팀킬 2배 반사)</div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button data-teams="2" class="teamCountBtn pixel-btn py-1.5 text-xs font-extrabold bg-indigo-600 text-white">2팀</button>
+              <button data-teams="4" class="teamCountBtn pixel-btn py-1.5 text-xs font-extrabold bg-slate-800 text-slate-300">4팀</button>
+            </div>
+          </div>
+
+          <div class="bg-slate-900 border-2 border-slate-700 p-2.5">
+            <div class="text-[11px] font-bold text-slate-400 mb-1.5">턴 제한 시간</div>
+            <div class="grid grid-cols-3 gap-1">
+              <button data-time="15" class="turnTimeBtn pixel-btn py-1.5 text-xs font-extrabold bg-slate-800 text-slate-300">15초</button>
+              <button data-time="20" class="turnTimeBtn pixel-btn py-1.5 text-xs font-extrabold bg-indigo-600 text-white">20초</button>
+              <button data-time="30" class="turnTimeBtn pixel-btn py-1.5 text-xs font-extrabold bg-slate-800 text-slate-300">30초</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tank Picker -->
+        <div>
+          <div class="text-xs font-extrabold text-slate-200 mb-2">내 탱크 선택 (5종)</div>
+          <div id="tankGrid" class="grid grid-cols-2 sm:grid-cols-5 gap-2"></div>
+        </div>
+
+        <!-- Map Picker -->
+        <div>
+          <div class="text-xs font-extrabold text-slate-200 mb-2">맵 선택 (4종 · 방장 변경 가능)</div>
+          <div id="mapGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
+        </div>
+      </div>
+
+      <!-- Controls Box -->
+      <div class="pixel-box p-3 text-xs text-slate-200 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <span><span class="keycap">A</span> <span class="keycap">D</span> 이동(상자 획득)</span>
+          <span><span class="keycap">W</span> <span class="keycap">S</span> 각도</span>
+          <span><span class="keycap">Space</span> 꾹 눌러 거리(파워)</span>
+          <span><span class="keycap">1~4</span> 아이템</span>
+          <span><span class="keycap">Enter</span> 조준 완료</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Roster -->
+    <section class="lg:col-span-5 pixel-box p-4 sm:p-5 flex flex-col justify-between gap-3">
+      <div class="flex flex-col gap-3 min-h-0">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <h3 class="text-base font-extrabold text-white">접속자 <span id="rosterCount" class="text-amber-300">(0명)</span></h3>
+            <p class="text-[11px] text-slate-400">팀전은 접속자 전원 READY 완료 시 시작 가능합니다.</p>
+          </div>
+          <button id="btnReclaimHost" class="hidden pixel-btn px-2.5 py-1 bg-amber-400 text-slate-950 text-xs font-extrabold">
+            👑 교사 방장 회수
+          </button>
+        </div>
+
+        <div class="flex items-center justify-between bg-slate-900 border-2 border-slate-700 px-3 py-2 text-xs">
+          <span id="readySummary" class="font-bold text-slate-200">READY: 0 / 0</span>
+          <button id="btnToggleReady" class="pixel-btn px-3 py-1 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold">
+            READY 준비 완료
+          </button>
+        </div>
+
+        <div id="rosterList" class="overflow-y-auto max-h-80 pr-1 space-y-1.5"></div>
+      </div>
+
+      <div class="pt-3 border-t-2 border-slate-700 flex flex-col gap-2">
+        <p id="lobbyHint" class="text-xs text-center text-amber-300 font-bold"></p>
+        <button id="btnStartGame" class="pixel-btn w-full py-3 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm">
+          🚀 게임 시작 (방장 전용)
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== 3. GAME VIEW ==================== -->
+  <section id="gameView" class="hidden flex-1 flex flex-col w-full max-w-[1440px] mx-auto p-2 sm:p-3 gap-2">
+    <!-- Top HUD -->
+    <div class="pixel-box px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 flex-wrap">
+        <div id="phaseBadge" class="px-2.5 py-1 bg-indigo-600 border-2 border-slate-950 text-white text-xs font-extrabold">
+          ROUND 1 · 동시 조준
+        </div>
+        <div class="px-2.5 py-1 bg-slate-900 border-2 border-slate-700 text-xs font-bold">
+          남은 시간 <span id="timerText" class="text-amber-300 font-extrabold text-sm tabular-nums ml-1">20.0s</span>
+        </div>
+        <div class="px-2.5 py-1 bg-slate-900 border-2 border-slate-700 text-xs font-bold">
+          바람 <span id="windText" class="text-cyan-300 font-extrabold ml-1">→ 0</span>
+        </div>
+        <div id="aliveText" class="text-xs font-bold text-slate-300">생존 0명</div>
+      </div>
+
+      <!-- Firing Playback Controls (Host controls speed & next round) -->
+      <div id="firingControls" class="hidden flex items-center gap-1.5">
+        <span class="text-xs text-slate-300 font-bold">배속:</span>
+        <button data-speed="1" class="speedBtn pixel-btn px-2 py-0.5 bg-indigo-600 text-white text-xs font-extrabold">1x</button>
+        <button data-speed="2" class="speedBtn pixel-btn px-2 py-0.5 bg-slate-800 text-slate-300 text-xs font-extrabold">2x</button>
+        <button data-speed="3" class="speedBtn pixel-btn px-2 py-0.5 bg-slate-800 text-slate-300 text-xs font-extrabold">3x</button>
+        <button id="btnHostNextRound" class="hidden pixel-btn ml-1 px-2.5 py-0.5 bg-amber-400 text-slate-950 text-xs font-extrabold">
+          다음 턴 ⏭
+        </button>
+      </div>
+
+      <div id="camControls" class="flex items-center gap-1.5">
+        <button id="btnCamMe" class="pixel-btn px-2.5 py-1 bg-slate-700 hover:bg-slate-600 text-xs font-bold text-white">🎯 내 탱크</button>
+        <button id="btnCamAll" class="pixel-btn px-2.5 py-1 bg-slate-700 hover:bg-slate-600 text-xs font-bold text-white">🗺️ 전체 맵</button>
+      </div>
+    </div>
+
+    <!-- Canvas Stage -->
+    <div id="canvasWrap" class="relative w-full flex-1 min-h-[340px] sm:min-h-[440px] border-4 border-[#020617] bg-slate-950 overflow-hidden shadow-2xl">
+      <canvas id="gameCanvas" class="w-full h-full"></canvas>
+
+      <!-- Prominent On-Screen Spacebar Distance/Power Guide Banner during Aiming -->
+      <div id="aimGuideBanner" class="pointer-events-none absolute top-2.5 left-2.5 px-3 py-1.5 bg-slate-950/85 border-2 border-amber-400 text-xs font-bold text-slate-100 shadow-lg z-10">
+        <span class="text-amber-300 font-extrabold">[Space] 꾹 눌러 발사 거리(파워) 조절!</span>
+        <span class="hidden sm:inline text-slate-300 ml-2">· [A/D] 이동 & 보급 상자 · [W/S] 각도 · [Enter] 조준 완료</span>
+      </div>
+
+      <!-- Shooter Banner during Firing -->
+      <div id="shooterBanner" class="hidden pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 px-4 py-1.5 bg-slate-950/90 border-2 border-amber-400 text-amber-300 text-xs sm:text-sm font-extrabold z-10"></div>
+
+      <!-- Floating Event / Kill Log -->
+      <div id="eventLog" class="pointer-events-none absolute top-2.5 right-2.5 w-64 sm:w-80 flex flex-col gap-1 items-end z-10"></div>
+
+      <!-- Toast -->
+      <div id="toastBox" class="hidden pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 px-4 py-2 bg-emerald-500 border-2 border-slate-950 text-slate-950 text-xs sm:text-sm font-extrabold shadow-lg z-20"></div>
+
+      <!-- Game Over Modal -->
+      <div id="gameOverModal" class="hidden absolute inset-0 bg-slate-950/85 flex items-center justify-center z-30 p-4">
+        <div class="pixel-box p-6 max-w-md w-full text-center flex flex-col gap-3">
+          <div class="pixel-font text-amber-400 text-lg">GAME OVER</div>
+          <h3 id="winnerTitle" class="text-xl font-extrabold text-white"></h3>
+          <div id="finalRanking" class="bg-slate-900 border-2 border-slate-700 p-3 text-left text-xs space-y-1 max-h-48 overflow-y-auto"></div>
+          <button id="btnOverReturnLobby" class="pixel-btn w-full py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-sm">
+            대기실로 돌아가기 (방장)
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Control Deck -->
+    <div class="pixel-box p-3 grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
+      <!-- Tank HP & Fuel -->
+      <div class="lg:col-span-3 flex flex-col gap-1.5">
+        <div class="flex items-center justify-between text-xs">
+          <span id="myTankTitle" class="font-extrabold text-amber-300">-</span>
+          <span id="myHpText" class="font-extrabold text-emerald-400">HP 100/100</span>
+        </div>
+        <div class="w-full h-3 bg-slate-950 border-2 border-slate-700">
+          <div id="myHpBar" class="h-full bg-emerald-500 transition-all" style="width:100%"></div>
+        </div>
+        <div class="flex items-center justify-between text-[11px] text-slate-300">
+          <span>이동 연료 (A/D)</span>
+          <span id="myFuelText" class="text-amber-300 font-bold">100%</span>
+        </div>
+        <div class="w-full h-2 bg-slate-950 border border-slate-700">
+          <div id="myFuelBar" class="h-full bg-amber-400 transition-all" style="width:100%"></div>
+        </div>
+      </div>
+
+      <!-- Aiming & Spacebar Power Gauge -->
+      <div class="lg:col-span-5 flex flex-col gap-2">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div class="flex items-center gap-1">
+            <button id="btnMoveL" class="pixel-btn px-2 py-1 bg-slate-700 text-xs font-extrabold">◀ A</button>
+            <button id="btnMoveR" class="pixel-btn px-2 py-1 bg-slate-700 text-xs font-extrabold">D ▶</button>
+            <button id="btnAngUp" class="pixel-btn px-2 py-1 bg-slate-700 text-xs font-extrabold">▲ W</button>
+            <button id="btnAngDn" class="pixel-btn px-2 py-1 bg-slate-700 text-xs font-extrabold">S ▼</button>
+          </div>
+          <div class="text-xs font-extrabold text-cyan-300 tabular-nums">
+            각도 <span id="angleReadout">45°</span> · 발사 거리(파워) <span id="powerReadout" class="text-amber-300">55%</span>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <div class="flex-1 flex flex-col gap-0.5">
+            <input id="powerSlider" type="range" min="10" max="100" value="55" class="w-full accent-amber-400 cursor-pointer" />
+            <div class="flex justify-between text-[10px] text-slate-400 font-bold">
+              <span>가까이 (10%)</span>
+              <span class="text-amber-300">⌨️ Space 바 꾹 눌러 조절 가능</span>
+              <span>멀리 (100%)</span>
+            </div>
+          </div>
+          <button id="btnLockShot" class="pixel-btn px-3.5 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs sm:text-sm whitespace-nowrap">
+            조준 완료 (Enter)
+          </button>
+        </div>
+      </div>
+
+      <!-- Item Slots (0 at start, collected via supply crates) -->
+      <div class="lg:col-span-4 flex flex-col gap-1">
+        <div class="flex items-center justify-between text-[11px]">
+          <span class="font-bold text-slate-200">보유 아이템 (보급 상자로 획득)</span>
+          <span id="activeItemText" class="text-amber-300 font-extrabold">장착 없음</span>
+        </div>
+        <div id="itemSlots" class="grid grid-cols-4 gap-1.5"></div>
+      </div>
+    </div>
+  </section>
+
+  <script src="/game.js"></script>
+</body>
+</html>

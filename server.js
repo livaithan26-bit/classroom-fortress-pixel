@@ -222,7 +222,7 @@ function startAimingPhase(room) {
 
   room.status = 'aiming';
   room.round += 1;
-  room.wind = Math.round(Math.random() * 160 - 80);
+  room.wind = Math.round(Math.random() * 70 - 35);
   room.aimDeadline = Date.now() + room.settings.turnTime * 1000;
 
   for (const p of room.players.values()) {
@@ -737,7 +737,7 @@ io.on('connection', (socket) => {
     startAimingPhase(room);
   });
 
-  socket.on('player:move', ({ x, angle, fuel }) => {
+  socket.on('player:move', ({ x, angle, fuel, power }) => {
     const ctx = getCtx();
     if (!ctx || ctx.room.status !== 'aiming') return;
     const { room, player } = ctx;
@@ -747,8 +747,9 @@ io.on('connection', (socket) => {
     if (Math.abs(nx - player.x) > 120) return; // basic anti-teleport guard
     player.x = Math.round(nx);
     player.y = getTerrainY(room.terrain, player.x) - TANK_RADIUS;
-    player.angle = Math.max(0, Math.min(180, Math.round(Number(angle) || player.angle)));
-    player.fuel = Math.max(0, Math.min(TANKS[player.tankId].fuel, Number(fuel) || 0));
+    if (Number.isFinite(Number(angle))) player.angle = Math.max(0, Math.min(180, Math.round(Number(angle))));
+    if (Number.isFinite(Number(power))) player.power = Math.max(10, Math.min(100, Math.round(Number(power))));
+    if (Number.isFinite(Number(fuel))) player.fuel = Math.max(0, Math.min(TANKS[player.tankId].fuel, Number(fuel)));
 
     // Authoritative crate pickup
     if (player.items.length < 4) {
@@ -814,8 +815,8 @@ io.on('connection', (socket) => {
       player.x = Math.max(24, Math.min(WORLD_W - 24, Math.round(x)));
       player.y = getTerrainY(room.terrain, player.x) - TANK_RADIUS;
     }
-    player.angle = Math.max(0, Math.min(180, Math.round(Number(angle) || 45)));
-    player.power = Math.max(10, Math.min(100, Math.round(Number(power) || 55)));
+    if (Number.isFinite(Number(angle))) player.angle = Math.max(0, Math.min(180, Math.round(Number(angle))));
+    if (Number.isFinite(Number(power))) player.power = Math.max(10, Math.min(100, Math.round(Number(power))));
     player.locked = true;
 
     io.to(room.code).emit('player:locked', { token: player.token });

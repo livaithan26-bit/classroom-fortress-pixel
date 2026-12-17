@@ -15,6 +15,8 @@
     missile: { id: 'missile', name: '미사일',   desc: '바람↓ 고화력', hp: 95,  fuel: 95,  windMul: 0.4,  color: '#f43f5e' },
     multi:   { id: 'multi',   name: '멀티',     desc: '3발 확산탄',   hp: 95,  fuel: 105, windMul: 1.0,  color: '#a855f7' },
     bigfoot: { id: 'bigfoot', name: '빅풋',     desc: '광역 지형파괴', hp: 115, fuel: 85,  windMul: 1.1,  color: '#f59e0b' },
+    driller: { id: 'driller', name: '드릴',     desc: '땅 깊게 파기', hp: 105, fuel: 100, windMul: 0.9, color: '#eab308' },
+    homing:  { id: 'homing',  name: '유도',     desc: '자동 유도·약한 피해', hp: 90, fuel: 110, windMul: 0.8, color: '#22d3ee' },
     sniper:  { id: 'sniper',  name: '스나이퍼', desc: '긴 연료·정밀', hp: 85,  fuel: 160, windMul: 0.55, color: '#10b981' }
   };
 
@@ -176,6 +178,7 @@
 
   // ==================== VIEW SWITCHING ====================
   function showView(name) {
+    document.body.classList.toggle('in-game', name === 'game');
     $('entryView').classList.toggle('hidden', name !== 'entry');
     $('lobbyView').classList.toggle('hidden', name !== 'lobby');
     $('gameView').classList.toggle('hidden', name !== 'game');
@@ -228,7 +231,7 @@
       const btn = document.createElement('button');
       btn.className = `pixel-btn p-2 text-left flex flex-col gap-1 ${sel ? 'bg-indigo-600/35 border-amber-400' : 'bg-slate-900 border-slate-700 hover:border-slate-500'}`;
       btn.innerHTML = `
-        <img src="${tankPortrait(t.id, t.color)}" alt="" class="w-full h-auto" style="image-rendering:auto" />
+        <img src="/img/tank_${t.id}.png" alt="" class="w-full h-auto" style="height:70px;object-fit:contain;filter:drop-shadow(0 3px 0 rgba(42,29,69,.5))" />
         <span class="text-sm text-white">${t.name}</span>
         <span class="text-[10px] text-slate-300">${t.desc}</span>
         <span class="text-[10px] text-amber-300 font-bold">HP ${t.hp}</span>
@@ -249,7 +252,7 @@
       btn.disabled = !isHost;
       btn.className = `pixel-btn p-2 text-left flex flex-col gap-1 ${sel ? 'bg-cyan-500/25 border-cyan-400' : 'bg-slate-900 border-slate-700'}`;
       btn.innerHTML = `
-        <div class="w-full h-10 border-2 rounded-xl" style="border-color:#3b2a4a;background:linear-gradient(180deg, ${m.skyTop}, ${m.skyBot} 55%, ${m.topCol} 58%, ${m.topCol} 66%, ${m.dirt})"></div>
+        <div class="w-full border-2 rounded-xl" style="height:56px;border-color:#2a1d45;background:url('/img/bg_${m.id}.jpg') center 70% / cover, linear-gradient(180deg, ${m.skyTop}, ${m.skyBot})"></div>
         <span class="text-xs font-extrabold text-white">${m.name}</span>
       `;
       btn.addEventListener('click', () => {
@@ -368,12 +371,12 @@
     return state.terrain[ix] ?? 480;
   }
 
-  function deformTerrainClient(cx, cy, radius) {
+  function deformTerrainClient(cx, cy, radius, digMul = 1) {
     const minX = Math.max(0, Math.floor(cx - radius));
     const maxX = Math.min(WORLD_W - 1, Math.ceil(cx + radius));
     for (let x = minX; x <= maxX; x++) {
       const dx = x - cx;
-      const dy = Math.sqrt(Math.max(0, radius * radius - dx * dx));
+      const dy = Math.sqrt(Math.max(0, radius * radius - dx * dx)) * digMul;
       const bot = Math.round(cy + dy);
       if (bot > state.terrain[x]) state.terrain[x] = Math.min(WORLD_H + 30, bot);
     }
@@ -398,6 +401,8 @@
         curVx: p.vx,
         curVy: p.vy,
         trail: [],
+        tankId: shot.tankId,
+        pathIdx: 0,
         shooterToken: shot.shooterToken,
         shooterName: shot.shooterName
       });
@@ -418,7 +423,7 @@
 
     if (!p.hit) return;
     playSfx('boom');
-    deformTerrainClient(p.impactX, p.impactY, p.blast);
+    deformTerrainClient(p.impactX, p.impactY, p.blast, p.dig || 1);
     spawnPixelParticles(p.impactX, p.impactY, p.color, 26);
 
     (p.hits || []).forEach(h => {
@@ -581,13 +586,28 @@
           p.trail.push({ x: p.x, y: p.y });
           if (p.trail.length > 18) p.trail.shift();
 
-          p.curVx += state.wind * p.windMul * sdt;
-          p.curVy += GRAVITY * sdt;
-          p.x += p.curVx * sdt;
-          p.y += p.curVy * sdt;
+          let pathDone = false;
+          if (p.path && p.path.length) {
+            // 유도 미사일: 서버가 계산한 궤적을 그대로 따라감
+            p.pathIdx += sdt / 0.05;
+            const i0 = Math.min(p.path.length - 1, Math.floor(p.pathIdx));
+            const i1 = Math.min(p.path.length - 1, i0 + 1);
+            const f = Math.min(1, p.pathIdx - i0);
+            const nx = p.path[i0][0] + (p.path[i1][0] - p.path[i0][0]) * f;
+            const ny = p.path[i0][1] + (p.path[i1][1] - p.path[i0][1]) * f;
+            p.curVx = (nx - p.x) / Math.max(1e-4, sdt);
+            p.curVy = (ny - p.y) / Math.max(1e-4, sdt);
+            p.x = nx; p.y = ny;
+            pathDone = p.pathIdx >= p.path.length - 1;
+          } else {
+            p.curVx += state.wind * p.windMul * sdt;
+            p.curVy += GRAVITY * sdt;
+            p.x += p.curVx * sdt;
+            p.y += p.curVy * sdt;
+          }
 
-          const reachedImpact = p.hit && Math.hypot(p.x - p.impactX, p.y - p.impactY) < 18;
-          const pastGround = p.y >= getTerrainY(p.x);
+          const reachedImpact = pathDone || (p.hit && Math.hypot(p.x - p.impactX, p.y - p.impactY) < 18);
+          const pastGround = !p.path && p.y >= getTerrainY(p.x);
           const outBounds = p.x < -60 || p.x > WORLD_W + 60 || p.y > WORLD_H + 60;
 
           if (reachedImpact || pastGround || outBounds) {
@@ -773,7 +793,38 @@
     }
   }
 
+  // ===== 제미나이로 만든 흙 질감 =====
+  const TEX_IMG = {};
+  ['meadow', 'cliffs', 'islands', 'volcano'].forEach(id => {
+    const im = new Image();
+    im.onerror = () => { TEX_IMG[id] = null; };
+    im.src = `/img/tex_${id}.jpg`;
+    TEX_IMG[id] = im;
+  });
+
+  // ===== 제미나이로 만든 맵 배경 그림 =====
+  const BG_IMG = {};
+  ['meadow', 'cliffs', 'islands', 'volcano'].forEach(id => {
+    const im = new Image();
+    im.src = `/img/bg_${id}.jpg`;
+    BG_IMG[id] = im;
+  });
+  function bgReady(id) {
+    const im = BG_IMG[id];
+    return im && im.complete && im.naturalWidth > 0;
+  }
+
   function drawBackground(W, H, m, sc, now) {
+    const mapId = state.settings.mapId;
+    if (bgReady(mapId)) {
+      const im = BG_IMG[mapId];
+      const s = Math.max(W / im.naturalWidth, H / im.naturalHeight) * 1.08;
+      const dw = im.naturalWidth * s, dh = im.naturalHeight * s;
+      const maxCam = Math.max(1, WORLD_W - W / (state.camZoom || 1));
+      const t = Math.max(0, Math.min(1, state.camX / maxCam));
+      ctx.drawImage(im, -(dw - W) * t, H - dh, dw, dh);
+      return;
+    }
     const sky = ctx.createLinearGradient(0, 0, 0, H);
     sky.addColorStop(0, sc.sky[0]);
     sky.addColorStop(0.6, sc.sky[1]);
@@ -783,6 +834,19 @@
   }
 
   function drawWorldBackdrop(sc, now, parallaxCam) {
+    if (bgReady(state.settings.mapId)) {
+      // 배경 그림이 있으면 화산 연기만 그리고 나머지(해·구름·먼 산)는 그림으로 대신함
+      if (sc.smoke) {
+        for (let i = 0; i < 7; i++) {
+          const t = ((now * 0.00004 + i / 7) % 1);
+          const x = WORLD_W * 0.33 + i * 90 * WSCALE + Math.sin(now * 0.0004 + i) * 30;
+          const y = 260 - t * 240;
+          ctx.fillStyle = `rgba(40,20,20,${0.3 * (1 - t)})`;
+          ctx.beginPath(); ctx.arc(x, y, 40 + t * 90, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      return;
+    }
     // sky objects
     if (sc.stars) {
       for (let i = 0; i < sc.stars * WSCALE; i++) {
@@ -909,14 +973,35 @@
     ctx.lineTo(WORLD_W, top(WORLD_W - 1));
     ctx.lineTo(WORLD_W, bottom);
     ctx.closePath();
-    const sg = ctx.createLinearGradient(0, 220, 0, WORLD_H);
-    sg.addColorStop(0, sc.soil[0]);
-    sg.addColorStop(0.45, sc.soil[1]);
-    sg.addColorStop(1, sc.soil[2]);
-    ctx.fillStyle = sg;
-    ctx.fill();
+    const mapIdT = state.settings.mapId;
+    const texIm = TEX_IMG[mapIdT];
+    const useTex = texIm && texIm.complete && texIm.naturalWidth > 0;
+    if (useTex) {
+      // 제미나이로 만든 흙 질감을 타일처럼 반복해서 채움
+      const pat = ctx.createPattern(texIm, 'repeat');
+      const k = 300 / texIm.naturalWidth;
+      if (pat.setTransform) pat.setTransform(new DOMMatrix([k, 0, 0, k, 0, 0]));
+      ctx.fillStyle = pat;
+      ctx.fill();
+    } else {
+      const sg = ctx.createLinearGradient(0, 220, 0, WORLD_H);
+      sg.addColorStop(0, sc.soil[0]);
+      sg.addColorStop(0.45, sc.soil[1]);
+      sg.addColorStop(1, sc.soil[2]);
+      ctx.fillStyle = sg;
+      ctx.fill();
+    }
     ctx.save();
     ctx.clip();
+    if (useTex) {
+      // 깊을수록 살짝 어둡게
+      const dg = ctx.createLinearGradient(0, 300, 0, WORLD_H + 40);
+      dg.addColorStop(0, 'rgba(20,10,30,0)');
+      dg.addColorStop(1, 'rgba(20,10,30,0.45)');
+      ctx.fillStyle = dg;
+      ctx.fillRect(0, 0, WORLD_W, WORLD_H + 80);
+      ctx.restore();
+    } else {
     // strata that follow the surface
     [[34, 0.12, 6], [84, 0.14, 9], [160, 0.14, 12]].forEach(([d, a, w], li) => {
       ctx.strokeStyle = `rgba(0,0,0,${a})`;
@@ -962,6 +1047,7 @@
       ctx.shadowBlur = 0;
     }
     ctx.restore();
+    }
     // cartoon grass/crust band with wavy lower edge and bold outline
     ctx.beginPath();
     for (let x = 0; x <= WORLD_W; x += 3) { const y = top(Math.min(WORLD_W - 1, x)); if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
@@ -1031,140 +1117,326 @@
     }
   }
 
-  function drawTankBody(type, col) {
-    const hi = shade(col, 0.45);
-    const lo = shade(col, -0.22);
-    ctx.lineWidth = 2.2;
-    ctx.strokeStyle = OUT;
-    ctx.lineJoin = 'round';
-    // running gear
-    if (type === 'bigfoot') {
-      [-10, 10].forEach(wx => {
-        ctx.fillStyle = '#4b4560';
-        ctx.beginPath(); ctx.arc(wx, 6, 9.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = '#6b6485';
-        for (let k = 0; k < 8; k++) {
-          const a = (k / 8) * Math.PI * 2;
-          ctx.beginPath(); ctx.arc(wx + Math.cos(a) * 8.2, 6 + Math.sin(a) * 8.2, 1.7, 0, Math.PI * 2); ctx.fill();
-        }
-        ctx.fillStyle = '#fef3c7';
-        ctx.beginPath(); ctx.arc(wx, 6, 4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      });
-    } else {
-      ctx.fillStyle = '#5b5476';
-      rrect(-18, 2, 36, 12, 6); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#fef3c7';
-      for (let wx = -12; wx <= 12; wx += 8) {
-        ctx.beginPath(); ctx.arc(wx, 8, 3.4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  // ===== 탱크 5종: 실루엣·표정이 모두 다른 카툰 디자인 =====
+  const TANK_PIVOT = {
+    cannon: [0, -10],
+    missile: [-8, -8],
+    multi: [0, -15],
+    bigfoot: [-5, -19],
+    sniper: [-3, -6],
+    driller: [-6, -10],
+    homing: [-2, -9]
+  };
+
+  function tankEyes(ex, ey, style, look, size) {
+    const k = size || 1;
+    const lx = look[0], ly = look[1];
+    const eye = (dx, closed) => {
+      const cx = ex + dx * k;
+      if (closed) {
+        ctx.strokeStyle = OUT; ctx.lineWidth = 1.5; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.arc(cx, ey + 0.5 * k, 2.6 * k, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
+        ctx.lineCap = 'butt';
+        return;
       }
-    }
-    // chubby hull
-    const hullTop = type === 'bigfoot' ? -8 : (type === 'sniper' ? -1 : -3);
-    const hullBot = type === 'bigfoot' ? 0 : 4;
-    const hw = type === 'sniper' ? 18 : 17;
-    ctx.fillStyle = col;
-    rrect(-hw, hullTop - 4, hw * 2, hullBot - hullTop + 4, 7); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,0.35)';
-    rrect(-hw + 4, hullTop - 2, hw * 2 - 14, 2.6, 1.3); ctx.fill();
-    // big round head / turret
-    const r = type === 'bigfoot' ? 12 : (type === 'sniper' ? 10 : 11.5);
-    const hx = type === 'sniper' ? -2 : 0;
-    const hy = hullTop - 4;
-    if (type === 'missile') {
-      ctx.fillStyle = col;
-      rrect(-12, hy - 15, 22, 17, 8); ctx.fill(); ctx.stroke();
-      // antenna
-      ctx.strokeStyle = OUT; ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.moveTo(-8, hy - 15); ctx.quadraticCurveTo(-11, hy - 19, -9, hy - 21); ctx.stroke();
-      ctx.fillStyle = '#fde047'; ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.arc(-9, hy - 22, 2.4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    } else {
-      ctx.fillStyle = col;
-      ctx.beginPath(); ctx.arc(hx, hy, r, Math.PI, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
-    }
-    ctx.fillStyle = 'rgba(255,255,255,0.55)';
-    ctx.beginPath(); ctx.ellipse(hx - r * 0.45, hy - r * 0.62, r * 0.28, r * 0.16, -0.5, 0, Math.PI * 2); ctx.fill();
-    // accessories
-    if (type === 'multi') {
-      ctx.fillStyle = '#fde047'; ctx.strokeStyle = OUT; ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      for (let j = 0; j < 10; j++) {
-        const a = -Math.PI / 2 + j * Math.PI / 5;
-        const rr = j % 2 === 0 ? 4 : 1.8;
-        ctx.lineTo(11 + Math.cos(a) * rr, hullBot - 4 + Math.sin(a) * rr);
-      }
-      ctx.closePath(); ctx.fill(); ctx.stroke();
-    } else if (type === 'sniper') {
-      ctx.fillStyle = '#3b2a4a';
-      rrect(-6, hy - r - 5, 11, 5, 2); ctx.fill();
-      ctx.fillStyle = '#a5f3fc';
-      ctx.beginPath(); ctx.arc(4, hy - r - 2.5, 1.8, 0, Math.PI * 2); ctx.fill();
-    } else if (type === 'bigfoot') {
-      // little hard hat
-      ctx.fillStyle = '#fde047'; ctx.strokeStyle = OUT; ctx.lineWidth = 1.8;
-      ctx.beginPath(); ctx.arc(0, hy - r + 3, 7.5, Math.PI, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
-      rrect(-10, hy - r + 2, 20, 3, 1.5); ctx.fill(); ctx.stroke();
-    }
-    // face
-    const ex = type === 'missile' ? -1 : hx;
-    const ey = type === 'missile' ? hy - 7 : hy - r * 0.42;
-    const look = drawTankBody.look || [1, 0];
-    [-4.2, 4.2].forEach(dx => {
-      ctx.fillStyle = '#ffffff';
-      ctx.strokeStyle = OUT; ctx.lineWidth = 1.4;
-      ctx.beginPath(); ctx.ellipse(ex + dx, ey, 3.4, 4, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      const px = ex + dx + look[0] * 1.2;
-      const py = ey + 0.4 + look[1] * 1.3;
+      ctx.fillStyle = '#ffffff'; ctx.strokeStyle = OUT; ctx.lineWidth = 1.3;
+      ctx.beginPath(); ctx.ellipse(cx, ey, 3.3 * k, 3.9 * k, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      const px = cx + lx * 1.2 * k, py = ey + 0.4 * k + ly * 1.3 * k;
       ctx.fillStyle = OUT;
-      ctx.beginPath(); ctx.arc(px, py, 2.1, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(px, py, (style === 'sparkle' ? 2.5 : 2.0) * k, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#ffffff';
-      ctx.beginPath(); ctx.arc(px - 0.8, py - 0.9, 0.8, 0, Math.PI * 2); ctx.fill();
-    });
-    // blush + smile
-    ctx.fillStyle = 'rgba(255,120,150,0.55)';
-    ctx.beginPath(); ctx.ellipse(ex - 8.3, ey + 3.6, 2.4, 1.4, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(ex + 8.3, ey + 3.6, 2.4, 1.4, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = OUT; ctx.lineWidth = 1.3; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.arc(ex, ey + 3.4, 2, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+      ctx.beginPath(); ctx.arc(px - 0.8 * k, py - 0.9 * k, 0.8 * k, 0, Math.PI * 2); ctx.fill();
+      if (style === 'sparkle') { ctx.beginPath(); ctx.arc(px + 0.9 * k, py + 0.8 * k, 0.45 * k, 0, Math.PI * 2); ctx.fill(); }
+    };
+    eye(-4.1, false);
+    eye(4.1, style === 'wink');
+    // 눈썹
+    ctx.strokeStyle = OUT; ctx.lineWidth = 1.6; ctx.lineCap = 'round';
+    if (style === 'angry') {
+      ctx.beginPath(); ctx.moveTo(ex - 7 * k, ey - 5.5 * k); ctx.lineTo(ex - 1.5 * k, ey - 3.8 * k); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(ex + 7 * k, ey - 5.5 * k); ctx.lineTo(ex + 1.5 * k, ey - 3.8 * k); ctx.stroke();
+    } else if (style === 'determined') {
+      ctx.beginPath(); ctx.moveTo(ex - 7 * k, ey - 4.6 * k); ctx.lineTo(ex - 1.5 * k, ey - 5.4 * k); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(ex + 7 * k, ey - 4.6 * k); ctx.lineTo(ex + 1.5 * k, ey - 5.4 * k); ctx.stroke();
+    }
     ctx.lineCap = 'butt';
-    return hullTop;
+    // 볼터치 + 입
+    ctx.fillStyle = 'rgba(255,120,150,0.55)';
+    ctx.beginPath(); ctx.ellipse(ex - 8 * k, ey + 3.6 * k, 2.3 * k, 1.3 * k, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(ex + 8 * k, ey + 3.6 * k, 2.3 * k, 1.3 * k, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = OUT; ctx.lineWidth = 1.3; ctx.lineCap = 'round';
+    ctx.beginPath();
+    if (style === 'angry') { ctx.moveTo(ex - 1.8 * k, ey + 4.6 * k); ctx.lineTo(ex + 1.8 * k, ey + 4.2 * k); }
+    else if (style === 'sparkle') { ctx.arc(ex, ey + 3.2 * k, 2.4 * k, 0.1 * Math.PI, 0.9 * Math.PI); }
+    else if (style === 'determined') { ctx.arc(ex + 0.5 * k, ey + 5.6 * k, 1.8 * k, 1.2 * Math.PI, 1.8 * Math.PI); }
+    else { ctx.arc(ex, ey + 3.4 * k, 2 * k, 0.15 * Math.PI, 0.85 * Math.PI); }
+    ctx.stroke();
+    ctx.lineCap = 'butt';
   }
 
-  function drawTankBarrel(type, rad, pivotY, col) {
+  function treads(x0, x1, y, h, wheels) {
+    ctx.fillStyle = '#5b5476'; ctx.strokeStyle = OUT; ctx.lineWidth = 2.2;
+    rrect(x0, y, x1 - x0, h, h / 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#fef3c7';
+    const step = (x1 - x0 - h) / (wheels - 1);
+    for (let i = 0; i < wheels; i++) {
+      ctx.beginPath(); ctx.arc(x0 + h / 2 + i * step, y + h / 2, h * 0.3, 0, Math.PI * 2); ctx.fill(); ctx.lineWidth = 1.5; ctx.stroke();
+    }
+  }
+
+  function wheel(cx, cy, r, hub) {
+    ctx.fillStyle = '#4b4560'; ctx.strokeStyle = OUT; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#6b6485';
+    const n = Math.max(6, Math.round(r));
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2;
+      ctx.beginPath(); ctx.arc(cx + Math.cos(a) * (r - 1.6), cy + Math.sin(a) * (r - 1.6), 1.5, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.fillStyle = hub || '#fef3c7';
+    ctx.beginPath(); ctx.arc(cx, cy, r * 0.42, 0, Math.PI * 2); ctx.fill(); ctx.lineWidth = 1.5; ctx.stroke();
+  }
+
+  function star5(cx, cy, r, col) {
+    ctx.fillStyle = col; ctx.strokeStyle = OUT; ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    for (let j = 0; j < 10; j++) {
+      const a = -Math.PI / 2 + j * Math.PI / 5;
+      const rr = j % 2 === 0 ? r : r * 0.45;
+      ctx.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+    }
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
+
+  // 몸체(바라보는 방향 = 오른쪽 기준으로 그림, 왼쪽을 보면 좌우 반전)
+  function drawTankBody(type, col) {
+    const hi = shade(col, 0.5);
+    const lo = shade(col, -0.25);
+    const look = drawTankBody.look || [1, 0];
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = OUT;
+    if (type === 'cannon') {
+      // 기본형 탱크: 넓은 무한궤도 + 둥근 돔 + 별 마크
+      treads(-19, 19, 3, 11, 4);
+      ctx.fillStyle = col; ctx.lineWidth = 2.2;
+      rrect(-17, -5, 34, 10, 5); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.35)'; rrect(-13, -3.5, 20, 2.4, 1.2); ctx.fill();
+      ctx.fillStyle = lo; [-12, -6, 6, 12].forEach(x => { ctx.beginPath(); ctx.arc(x, 2, 1.1, 0, Math.PI * 2); ctx.fill(); });
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.arc(0, -5, 12, Math.PI, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      ctx.beginPath(); ctx.ellipse(-5.5, -12.5, 3.4, 1.9, -0.5, 0, Math.PI * 2); ctx.fill();
+      star5(0, 0.5, 3.4, '#fde047');
+      tankEyes(1, -9.5, 'normal', look, 0.95);
+    } else if (type === 'missile') {
+      // 미사일 트럭: 바퀴 3개 + 앞쪽 운전석 창문(화난 눈) + 뒤쪽 발사대
+      ctx.fillStyle = '#4b4560'; ctx.lineWidth = 2;
+      rrect(-20, 2, 40, 5, 2.5); ctx.fill(); ctx.stroke();
+      wheel(-13, 9.5, 4.5); wheel(-2, 9.5, 4.5); wheel(13, 9.5, 4.5);
+      ctx.fillStyle = lo; ctx.lineWidth = 2.2;
+      rrect(-20, -6, 24, 9, 3); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fde047';
+      for (let x = -17; x < 2; x += 6) { ctx.beginPath(); ctx.moveTo(x, 3); ctx.lineTo(x + 3, -6); ctx.lineTo(x + 5, -6); ctx.lineTo(x + 2, 3); ctx.closePath(); ctx.fill(); }
+      ctx.strokeStyle = OUT; ctx.lineWidth = 2.2; rrect(-20, -6, 24, 9, 3); ctx.stroke();
+      ctx.fillStyle = col;
+      rrect(2, -17, 18, 20, 6); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#bfe9ff';
+      rrect(5, -14, 12, 9, 3.5); ctx.fill(); ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillRect(6.5, -13, 2, 6);
+      ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(19, -2, 2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      tankEyes(11, -9.8, 'angry', look, 0.62);
+    } else if (type === 'multi') {
+      // 멀티: 무당벌레 등껍질 + 더듬이 2개 + 땡땡이 무늬
+      treads(-15, 15, 5, 9, 3);
+      ctx.fillStyle = col; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.ellipse(0, 1, 19, 15, 0, Math.PI, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = lo; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(0, 1); ctx.stroke();
+      ctx.fillStyle = hi;
+      [[-10, -5, 3], [-6, -10, 2.2], [9, -6, 2.8], [5, -11, 2], [-13, -1, 1.8], [13, -1, 2]].forEach(([x, y, r]) => { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); });
+      ctx.strokeStyle = OUT; ctx.lineWidth = 1.6;
+      [[-5, -22], [5, -22]].forEach(([ax, ay], i) => {
+        ctx.beginPath(); ctx.moveTo(i ? 3 : -3, -13); ctx.quadraticCurveTo(ax * 1.4, -18, ax, ay); ctx.stroke();
+        ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(ax, ay, 2.4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      });
+      tankEyes(6, -3.5, 'sparkle', look, 1.0);
+    } else if (type === 'bigfoot') {
+      // 빅풋: 몬스터 트럭 (큰 바퀴 + 스프링 + 들린 차체 + 롤바)
+      ctx.strokeStyle = '#9ca3af'; ctx.lineWidth = 1.6;
+      [-12, 12].forEach(wx => {
+        ctx.beginPath();
+        for (let k = 0; k <= 6; k++) ctx.lineTo(wx + (k % 2 ? 2.5 : -2.5), 1 - k * 1.6);
+        ctx.stroke();
+      });
+      wheel(-12, 3, 11, '#fde047'); wheel(12, 3, 11, '#fde047');
+      ctx.fillStyle = col; ctx.strokeStyle = OUT; ctx.lineWidth = 2.2;
+      rrect(-19, -17, 38, 11, 4); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.4)'; rrect(-15, -15.5, 16, 2.2, 1.1); ctx.fill();
+      ctx.fillStyle = OUT; rrect(-19, -9, 38, 2, 1); ctx.fill();
+      ctx.strokeStyle = OUT; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.moveTo(-14, -17); ctx.lineTo(-11, -24); ctx.lineTo(3, -24); ctx.lineTo(6, -17); ctx.stroke();
+      ctx.fillStyle = '#fef9c3'; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(18, -13, 2.3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      tankEyes(9, -12.5, 'determined', look, 0.62);
+    } else if (type === 'driller') {
+      // 드릴: 앞쪽에 큰 드릴 + 헬멧 램프
+      treads(-18, 14, 3, 11, 4);
+      ctx.fillStyle = col; ctx.lineWidth = 2.2;
+      rrect(-17, -12, 28, 16, 6); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#2a1d45';
+      for (let x = -14; x < 9; x += 6) { ctx.beginPath(); ctx.moveTo(x, 3); ctx.lineTo(x + 3, -4); ctx.lineTo(x + 5, -4); ctx.lineTo(x + 2, 3); ctx.closePath(); ctx.fill(); }
+      ctx.strokeStyle = OUT; ctx.lineWidth = 2.2; rrect(-17, -12, 28, 16, 6); ctx.stroke();
+      ctx.fillStyle = '#94a3b8';
+      ctx.beginPath(); ctx.moveTo(11, -8); ctx.lineTo(27, -2); ctx.lineTo(11, 4); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = '#475569'; ctx.lineWidth = 1.4;
+      [14, 18, 22].forEach(x => { ctx.beginPath(); ctx.moveTo(x, -7 + (x - 11) * 0.37); ctx.lineTo(x + 2, 3 - (x - 9) * 0.37); ctx.stroke(); });
+      ctx.fillStyle = '#fef08a'; ctx.strokeStyle = OUT; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(-6, -15, 3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      tankEyes(-1, -6.5, 'determined', look, 0.7);
+    } else if (type === 'homing') {
+      // 유도: 레이더 접시 + 안테나 불빛
+      treads(-18, 18, 3, 11, 4);
+      ctx.fillStyle = col; ctx.lineWidth = 2.2;
+      rrect(-16, -6, 32, 11, 5.5); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(-1, -6, 11, 9, 0, Math.PI, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#e0fbff';
+      ctx.beginPath(); ctx.ellipse(-9, -19, 6, 3.5, -0.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-6, -14); ctx.lineTo(-9, -19); ctx.stroke();
+      ctx.fillStyle = '#ff6b6b'; ctx.beginPath(); ctx.arc(-9, -19, 1.6, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#5eead4'; ctx.fillRect(-12, 0, 22, 2);
+      tankEyes(1, -9, 'normal', look, 0.85);
+    } else {
+      // 스나이퍼: 낮고 긴 차체 + 위장 무늬 + 풀잎 위장망 + 윙크
+      treads(-22, 22, 4, 10, 5);
+      ctx.fillStyle = col; ctx.strokeStyle = OUT; ctx.lineWidth = 2.2;
+      rrect(-22, -3, 44, 9, 4.5); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = lo;
+      [[-15, 1, 4, 2.2], [-3, 2, 3.4, 1.8], [12, 0.5, 4.5, 2], [17, 3, 2.5, 1.4]].forEach(([x, y, rx, ry]) => { ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0.3, 0, Math.PI * 2); ctx.fill(); });
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.ellipse(-3, -3, 11, 8, 0, Math.PI, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#4ade80'; ctx.strokeStyle = OUT; ctx.lineWidth = 1.2;
+      [[-11, -9, -0.6], [-6, -12, -0.2], [0, -12.5, 0.3], [5, -9, 0.7]].forEach(([x, y, a]) => { ctx.beginPath(); ctx.ellipse(x, y, 3.4, 1.6, a, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); });
+      tankEyes(-2, -5.8, 'wink', look, 0.78);
+    }
+    return 0;
+  }
+
+  // 포신(실제 조준 각도 그대로 그림)
+  function drawTankBarrel(type, rad, pivotX, pivotY, col) {
     ctx.save();
-    ctx.translate(0, pivotY);
+    ctx.translate(pivotX, pivotY);
     ctx.rotate(-rad);
     ctx.lineWidth = 2;
     ctx.strokeStyle = OUT;
     ctx.lineJoin = 'round';
     const light = shade(col, 0.55);
     if (type === 'missile') {
-      ctx.fillStyle = light;
-      rrect(2, -5, 17, 10, 4); ctx.fill(); ctx.stroke();
-      [-2.4, 2.4].forEach(dy => {
-        ctx.fillStyle = '#ffffff';
-        rrect(17, dy - 1.9, 5, 3.8, 1.5); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#6b6485';
+      rrect(-3, -6.5, 20, 13, 3.5); ctx.fill(); ctx.stroke();
+      [-3.6, 0, 3.6].forEach(dy => {
+        ctx.fillStyle = '#ffffff'; rrect(14, dy - 1.5, 6, 3, 1.4); ctx.fill(); ctx.lineWidth = 1.4; ctx.stroke();
         ctx.fillStyle = '#fb7185';
-        ctx.beginPath(); ctx.moveTo(22, dy - 1.9); ctx.quadraticCurveTo(26, dy, 22, dy + 1.9); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(20, dy - 1.5); ctx.quadraticCurveTo(24, dy, 20, dy + 1.5); ctx.closePath(); ctx.fill(); ctx.stroke();
       });
     } else if (type === 'multi') {
-      [-0.2, 0, 0.2].forEach(a => {
+      [-0.22, 0, 0.22].forEach(a => {
         ctx.save(); ctx.rotate(a);
-        ctx.fillStyle = light; rrect(2, -2, 18, 4, 2); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(20, 0, 2.6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = light; rrect(2, -1.9, 17, 3.8, 1.9); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(19, 0, 2.6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         ctx.restore();
       });
+      ctx.fillStyle = shade(col, -0.2);
+      ctx.beginPath(); ctx.arc(0, 0, 4.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     } else if (type === 'bigfoot') {
-      ctx.fillStyle = light; rrect(2, -4, 14, 8, 3.5); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#ffffff'; rrect(14, -5.5, 6, 11, 3); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = light; rrect(0, -4.5, 13, 9, 4); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#ffffff'; rrect(11, -6.5, 7, 13, 3.5); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = OUT; ctx.beginPath(); ctx.ellipse(18, 0, 1.4, 4, 0, 0, Math.PI * 2); ctx.fill();
     } else if (type === 'sniper') {
-      ctx.fillStyle = light; rrect(2, -1.7, 30, 3.4, 1.7); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#ffffff'; rrect(29, -3, 5, 6, 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = light; rrect(2, -1.6, 34, 3.2, 1.6); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = OUT; rrect(8, -6, 11, 3.6, 1.6); ctx.fill();
+      ctx.fillStyle = '#a5f3fc'; ctx.beginPath(); ctx.arc(19, -4.2, 1.6, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ffffff'; rrect(33, -2.6, 5, 5.2, 2); ctx.fill(); ctx.stroke();
     } else {
-      ctx.fillStyle = light; rrect(2, -3, 19, 6, 3); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#ffffff'; rrect(18, -4.2, 5, 8.4, 2.5); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = light; rrect(2, -3.2, 19, 6.4, 3.2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#ffffff'; rrect(18, -4.5, 5.5, 9, 2.6); ctx.fill(); ctx.stroke();
     }
     ctx.restore();
+  }
+
+  // ===== 제미나이로 만든 탱크 이미지 =====
+  const TANK_IMG = {};
+  // 포신이 붙는 위치 (이미지 안에서의 비율, 오른쪽을 볼 때 기준)
+  const SPRITE_PIVOT = {
+    cannon: [0.60, 0.26], missile: [0.30, 0.22], multi: [0.42, 0.22], bigfoot: [0.42, 0.22],
+    sniper: [0.52, 0.24], driller: [0.38, 0.20], homing: [0.55, 0.32]
+  };
+  const SPRITE_H = 36;
+  ['cannon', 'missile', 'multi', 'bigfoot', 'sniper', 'driller', 'homing'].forEach(id => {
+    const im = new Image();
+    im.src = `/img/tank_${id}.png`;
+    TANK_IMG[id] = im;
+  });
+  function spriteReady(type) {
+    const im = TANK_IMG[type];
+    return im && im.complete && im.naturalWidth > 0;
+  }
+
+  function drawSpriteBarrel(type, rad, px, py, col) {
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(-rad);
+    ctx.lineWidth = 2; ctx.strokeStyle = OUT; ctx.lineJoin = 'round';
+    const len = type === 'sniper' ? 30 : (type === 'bigfoot' ? 18 : 22);
+    const th = type === 'sniper' ? 3.4 : (type === 'bigfoot' ? 8 : 6);
+    const grad = ctx.createLinearGradient(0, -th / 2, 0, th / 2);
+    grad.addColorStop(0, shade(col, 0.55)); grad.addColorStop(1, shade(col, -0.25));
+    ctx.fillStyle = grad;
+    if (type === 'multi') {
+      [-0.2, 0, 0.2].forEach(a => { ctx.save(); ctx.rotate(a); rrect(0, -2, len - 3, 4, 2); ctx.fill(); ctx.stroke(); ctx.restore(); });
+    } else {
+      rrect(0, -th / 2, len, th, th / 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#f8fafc';
+      rrect(len - 4, -th / 2 - 1.2, 5, th + 2.4, 2); ctx.fill(); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 탱크 한 대 그리기 (몸체는 바라보는 방향으로 반전, 포신은 실제 각도)
+  function drawTankAt(type, col, angleDeg, tilt) {
+    const rad = (angleDeg * Math.PI) / 180;
+    const face = angleDeg > 90 ? -1 : 1;
+    if (spriteReady(type)) {
+      const im = TANK_IMG[type];
+      const h = SPRITE_H, w = h * im.naturalWidth / im.naturalHeight;
+      const [fx, fy] = SPRITE_PIVOT[type] || [0.5, 0.25];
+      const px = (fx - 0.5) * w * face, py = 14 - h + fy * h;
+      drawSpriteBarrel(type, rad + (tilt || 0), px, py, TANKS[type] ? TANKS[type].color : col);
+      ctx.save();
+      ctx.scale(face, 1);
+      ctx.drawImage(im, -w / 2, 14 - h, w, h);
+      ctx.restore();
+      return;
+    }
+    const [pxr, py] = TANK_PIVOT[type] || [0, -9];
+    const look = [Math.abs(Math.cos(rad)), -Math.sin(rad)];
+    drawTankBarrel(type, rad + (tilt || 0), pxr * face, py, col);
+    ctx.save();
+    ctx.scale(face, 1);
+    drawTankBody.look = look;
+    drawTankBody(type, col);
+    ctx.restore();
+  }
+
+  function tankPortraitLarge(type, col) {
+    const pc = document.createElement('canvas');
+    pc.width = 360; pc.height = 252;
+    const saved = ctx;
+    ctx = pc.getContext('2d');
+    ctx.translate(180, 165);
+    ctx.scale(5.6, 5.6);
+    drawTankAt(type, col, 40);
+    ctx = saved;
+    return pc.toDataURL();
   }
 
   const portraitCache = {};
@@ -1175,15 +1447,149 @@
     pc.width = 120; pc.height = 84;
     const saved = ctx;
     ctx = pc.getContext('2d');
-    ctx.translate(60, 52);
-    ctx.scale(2.1, 2.1);
-    drawTankBody.look = [0.7, -0.4];
-    const pivot = type === 'bigfoot' ? -12 : (type === 'missile' ? -10 : -7);
-    drawTankBarrel(type, 0.6, pivot, col);
-    drawTankBody(type, col);
+    ctx.translate(60, 54);
+    ctx.scale(2.0, 2.0);
+    drawTankAt(type, col, 35);
     ctx = saved;
     portraitCache[key] = pc.toDataURL();
     return portraitCache[key];
+  }
+
+  // ===== 내 탱크 옆 파워 게이지 (조준 중에만) =====
+  function drawPowerGauge(t, now) {
+    const face = t.angle > 90 ? -1 : 1;
+    let gx = t.x - face * 50 - 9;
+    if (gx < 6 || gx + 18 > WORLD_W - 6) gx = t.x + face * 50 - 9; // 맵 끝이면 반대쪽에 표시
+    const gh = 86, gw = 18;
+    const gy = t.y - 78;
+    const p = Math.max(0, Math.min(100, t.power)) / 100;
+    const charging = state.spaceCharging;
+    ctx.save();
+    if (charging) {
+      ctx.shadowColor = 'rgba(255,209,102,0.9)';
+      ctx.shadowBlur = 14 + Math.sin(now * 0.02) * 4;
+    }
+    ctx.fillStyle = 'rgba(42,29,69,0.85)';
+    rrect(gx - 3, gy - 3, gw + 6, gh + 6, 11); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.save();
+    rrect(gx, gy, gw, gh, 8); ctx.clip();
+    ctx.fillStyle = '#1b1430'; ctx.fillRect(gx, gy, gw, gh);
+    const g = ctx.createLinearGradient(0, gy + gh, 0, gy);
+    g.addColorStop(0, '#5ee0a0'); g.addColorStop(0.55, '#ffd166'); g.addColorStop(1, '#ff6b6b');
+    ctx.fillStyle = g;
+    ctx.fillRect(gx, gy + gh * (1 - p), gw, gh * p);
+    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+    ctx.fillRect(gx + 3, gy + gh * (1 - p) + 2, 3, Math.max(0, gh * p - 4));
+    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+    [0.25, 0.5, 0.75].forEach(f => ctx.fillRect(gx, gy + gh * (1 - f), gw * 0.45, 1.5));
+    ctx.restore();
+    ctx.strokeStyle = OUT; ctx.lineWidth = 3;
+    rrect(gx, gy, gw, gh, 8); ctx.stroke();
+    // 지난번 파워 표시
+    if (typeof state.lastPower === 'number') {
+      const ly = gy + gh * (1 - state.lastPower / 100);
+      ctx.fillStyle = '#ffffff'; ctx.strokeStyle = OUT; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(gx - 7, ly - 4); ctx.lineTo(gx - 1, ly); ctx.lineTo(gx - 7, ly + 4); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.font = '10px ' + CFONT; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      ctx.lineWidth = 3; ctx.strokeText('지난번', gx - 9, ly); ctx.fillText('지난번', gx - 9, ly);
+    }
+    // 숫자
+    const big = charging ? 22 + Math.sin(now * 0.03) * 1.5 : 18;
+    ctx.font = Math.round(big) + 'px ' + CFONT;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    ctx.lineWidth = 4; ctx.strokeStyle = OUT; ctx.fillStyle = p > 0.8 ? '#ff8f8f' : (p > 0.45 ? '#ffd166' : '#8ff0c0');
+    const label = String(Math.round(t.power));
+    ctx.strokeText(label, gx + gw / 2, gy - 8); ctx.fillText(label, gx + gw / 2, gy - 8);
+    if (charging) {
+      ctx.font = '11px ' + CFONT; ctx.fillStyle = '#ffffff'; ctx.lineWidth = 3;
+      ctx.strokeText('파워!', gx + gw / 2, gy + gh + 16); ctx.fillText('파워!', gx + gw / 2, gy + gh + 16);
+    }
+    ctx.restore();
+  }
+
+  // ===== 탱크별 포탄 디자인 =====
+  const TRAIL_COL = {
+    cannon: [255, 220, 140], missile: [255, 140, 60], multi: [216, 150, 255], bigfoot: [255, 190, 90],
+    sniper: [220, 255, 240], driller: [170, 120, 70], homing: [90, 230, 255]
+  };
+  function drawProjectile(p, now) {
+    const type = p.tankId || 'cannon';
+    const ang = Math.atan2(p.curVy || 0, p.curVx || 1);
+    const tc = TRAIL_COL[type] || TRAIL_COL.cannon;
+    const n = p.trail.length;
+    p.trail.forEach((pt, idx) => {
+      const a = (idx + 1) / Math.max(1, n);
+      if (type === 'missile') {
+        ctx.fillStyle = `rgba(${idx % 2 ? '255,90,40' : '255,200,80'},${0.75 * a})`;
+        ctx.beginPath(); ctx.arc(pt.x, pt.y, 2 + 5 * a, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = `rgba(200,200,210,${0.25 * (1 - a)})`;
+        ctx.beginPath(); ctx.arc(pt.x, pt.y - 2, 4 + 6 * (1 - a), 0, Math.PI * 2); ctx.fill();
+      } else if (type === 'sniper') {
+        if (idx > 0) {
+          ctx.strokeStyle = `rgba(${tc},${0.7 * a})`; ctx.lineWidth = 2.5 * a;
+          ctx.beginPath(); ctx.moveTo(p.trail[idx - 1].x, p.trail[idx - 1].y); ctx.lineTo(pt.x, pt.y); ctx.stroke();
+        }
+      } else if (type === 'homing') {
+        if (idx % 2 === 0) { ctx.fillStyle = `rgba(${tc},${0.8 * a})`; ctx.beginPath(); ctx.arc(pt.x, pt.y, 1.5 + 2.5 * a, 0, Math.PI * 2); ctx.fill(); }
+      } else if (type === 'multi') {
+        ctx.fillStyle = `rgba(${idx % 3 === 0 ? '255,230,120' : tc},${0.6 * a})`;
+        ctx.beginPath(); ctx.arc(pt.x + Math.sin(idx) * 2, pt.y, 1 + 2.5 * a, 0, Math.PI * 2); ctx.fill();
+      } else {
+        ctx.fillStyle = `rgba(${tc},${0.5 * a})`;
+        ctx.beginPath(); ctx.arc(pt.x, pt.y, 1.5 + (type === 'bigfoot' ? 6 : 3.5) * a, 0, Math.PI * 2); ctx.fill();
+      }
+    });
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.lineWidth = 2.2; ctx.strokeStyle = OUT; ctx.lineJoin = 'round';
+    if (type === 'missile') {
+      ctx.rotate(ang);
+      ctx.fillStyle = '#ffffff'; rrect(-10, -3.5, 15, 7, 3); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath(); ctx.moveTo(5, -3.5); ctx.quadraticCurveTo(12, 0, 5, 3.5); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-10, -3.5); ctx.lineTo(-14, -7); ctx.lineTo(-6, -3.5); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-10, 3.5); ctx.lineTo(-14, 7); ctx.lineTo(-6, 3.5); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#ffd166';
+      ctx.beginPath(); ctx.moveTo(-10, -2.5); ctx.lineTo(-17 - Math.random() * 5, 0); ctx.lineTo(-10, 2.5); ctx.closePath(); ctx.fill();
+    } else if (type === 'sniper') {
+      ctx.rotate(ang);
+      ctx.fillStyle = '#e5e7eb'; rrect(-8, -2.4, 13, 4.8, 2.4); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.moveTo(5, -2.4); ctx.quadraticCurveTo(10, 0, 5, 2.4); ctx.closePath(); ctx.fill(); ctx.stroke();
+    } else if (type === 'driller') {
+      ctx.rotate(ang);
+      ctx.fillStyle = '#94a3b8';
+      ctx.beginPath(); ctx.moveTo(-7, -6); ctx.lineTo(10, 0); ctx.lineTo(-7, 6); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = '#475569'; ctx.lineWidth = 1.5;
+      const spin = (now * 0.03) % 4;
+      for (let k = -1; k < 3; k++) { const xx = -5 + k * 4 + spin; ctx.beginPath(); ctx.moveTo(xx, -5 + (xx + 7) * 0.33); ctx.lineTo(xx + 2, 5 - (xx + 9) * 0.33); ctx.stroke(); }
+      ctx.strokeStyle = OUT; ctx.lineWidth = 2.2;
+      ctx.fillStyle = '#eab308'; rrect(-11, -5, 5, 10, 2); ctx.fill(); ctx.stroke();
+    } else if (type === 'homing') {
+      const pulse = 1 + Math.sin(now * 0.02) * 0.15;
+      ctx.strokeStyle = 'rgba(90,230,255,0.7)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0, 0, 11 * pulse, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = OUT; ctx.lineWidth = 2.2;
+      ctx.fillStyle = '#22d3ee'; ctx.beginPath(); ctx.arc(0, 0, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(0, 0, 2.4, 0, Math.PI * 2); ctx.fill();
+    } else if (type === 'multi') {
+      ctx.rotate(now * 0.01);
+      ctx.fillStyle = '#c084fc'; ctx.beginPath();
+      for (let j = 0; j < 10; j++) { const a = j * Math.PI / 5; const r = j % 2 ? 3 : 7; ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(0, 0, 2, 0, Math.PI * 2); ctx.fill();
+    } else if (type === 'bigfoot') {
+      ctx.rotate(now * 0.008);
+      ctx.fillStyle = '#4b4560'; ctx.beginPath(); ctx.arc(0, 0, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#f59e0b'; ctx.fillRect(-10, -2.5, 20, 5);
+      ctx.strokeStyle = OUT; ctx.strokeRect(-10, -2.5, 20, 5);
+      ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.beginPath(); ctx.arc(-3.5, -4.5, 2.6, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.fillStyle = '#2b2240'; ctx.beginPath(); ctx.arc(0, 0, 7.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.beginPath(); ctx.arc(-2.5, -2.5, 2.4, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#38bdf8'; ctx.beginPath(); ctx.arc(0, 0, 7.5, 0.2, 1.2); ctx.lineTo(0, 0); ctx.fill();
+    }
+    ctx.restore();
   }
 
   function drawPixelTank(t) {
@@ -1216,13 +1622,9 @@
     ctx.translate(x, y + TANK_RADIUS - 14 * TANK_SCALE);
     ctx.scale(TANK_SCALE, TANK_SCALE);
     ctx.rotate(tilt);
-    const pivot = t.tankId === 'bigfoot' ? -14 : (t.tankId === 'missile' ? -13 : (t.tankId === 'sniper' ? -7 : -9));
-    ctx.save(); ctx.rotate(-tilt);
-    drawTankBarrel(t.tankId, (t.angle * Math.PI) / 180, pivot, bodyCol);
+    drawTankAt(t.tankId, bodyCol, t.angle, tilt);
     ctx.restore();
-    drawTankBody.look = [Math.cos((t.angle * Math.PI) / 180), -Math.sin((t.angle * Math.PI) / 180)];
-    drawTankBody(t.tankId, bodyCol);
-    ctx.restore();
+    if (isMe && state.phase === 'aiming' && t.alive && !t.locked) drawPowerGauge(t, now);
 
     if (t.shieldActive) {
       ctx.strokeStyle = 'rgba(96,165,250,0.9)';
@@ -1237,7 +1639,9 @@
     ctx.textAlign = 'center';
     const tw = ctx.measureText(label).width + 14;
     const ny = y - 72;
-    ctx.fillStyle = isMe ? 'rgba(250,204,21,0.95)' : 'rgba(15,23,42,0.78)';
+    // 팀전이면 이름표 색으로 팀 표시
+    const teamCol = state.settings.mode === 'team' && TEAM_META[t.team] ? TEAM_META[t.team].color : null;
+    ctx.fillStyle = isMe ? 'rgba(250,204,21,0.95)' : (teamCol || 'rgba(15,23,42,0.78)');
     rrect(x - tw / 2, ny - 13, tw, 19, 9.5); ctx.fill();
     ctx.strokeStyle = OUT; ctx.lineWidth = 2; ctx.stroke();
     ctx.fillStyle = isMe ? '#1c1917' : '#ffffff';
@@ -1374,24 +1778,8 @@
       ctx.shadowBlur = 0;
     });
 
-    // Projectiles with glowing trails
-    state.activeProjectiles.forEach(p => {
-      const n = p.trail.length;
-      p.trail.forEach((pt, idx) => {
-        const a = (idx + 1) / Math.max(1, n);
-        ctx.fillStyle = `rgba(255,200,120,${0.55 * a})`;
-        ctx.beginPath(); ctx.arc(pt.x, pt.y, 1.5 + 3.5 * a, 0, Math.PI * 2); ctx.fill();
-      });
-      ctx.shadowColor = p.color;
-      ctx.shadowBlur = 14;
-      ctx.fillStyle = OUT;
-      ctx.beginPath(); ctx.arc(p.x, p.y, 7.5, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = p.color;
-      ctx.beginPath(); ctx.arc(p.x, p.y, 5, 0, Math.PI * 2); ctx.fill();
-      ctx.shadowBlur = 0;
-      ctx.fillStyle = 'rgba(255,255,255,0.8)';
-      ctx.beginPath(); ctx.arc(p.x - 1.5, p.y - 1.5, 1.8, 0, Math.PI * 2); ctx.fill();
-    });
+    // Projectiles: 탱크 종류마다 다른 포탄 모양
+    state.activeProjectiles.forEach(p => drawProjectile(p, now));
 
     // Explosion particles
     state.particles.forEach(pt => {
@@ -1526,6 +1914,9 @@
     $('angleReadout').textContent = `${me.angle > 90 ? '◀ ' : '▶ '}${Math.round(me.angle > 90 ? 180 - me.angle : me.angle)}°`;
     $('powerReadout').textContent = `${Math.round(me.power)}%`;
     $('powerSlider').value = Math.round(me.power);
+    $('powerCover').style.left = `${Math.round(me.power)}%`;
+    $('powerBig').textContent = Math.round(me.power);
+    if (typeof state.lastPower === 'number') { $('powerLastMark').classList.remove('hidden'); $('powerLastMark').style.left = `calc(${Math.round(state.lastPower)}% - 2px)`; }
 
     $('btnLockShot').disabled = state.phase !== 'aiming' || !me.alive || me.locked;
     $('btnLockShot').textContent = !me.alive
@@ -1659,6 +2050,26 @@
         <span class="text-slate-400">처치 ${t.kills} · 팀킬 ${t.teamKills}</span>
       </div>
     `).join('');
+    // 1등 탱크 크게 보여주기
+    const champ = sorted[0];
+    if (champ) {
+      $('winnerImg').src = `/img/tank_${champ.tankId}.png`;
+      $('winnerName').textContent = champ.name;
+      $('winnerTank').textContent = `${TANKS[champ.tankId].name} 탱크 · 처치 ${champ.kills}`;
+      $('winnerShowcase').style.display = 'flex';
+    } else {
+      $('winnerShowcase').style.display = 'none';
+    }
+    const layer = $('confettiLayer');
+    layer.innerHTML = '';
+    const cols = ['#ffd166', '#ff8fc7', '#5ee0a0', '#7fd8ff', '#c084fc', '#ff6b6b'];
+    for (let i = 0; i < 70; i++) {
+      const d = document.createElement('div');
+      const w = 6 + Math.random() * 8;
+      d.style.cssText = `position:absolute;top:-20px;left:${Math.random() * 100}%;width:${w}px;height:${w * 0.6}px;background:${cols[i % cols.length]};border-radius:2px;animation:confettiFall ${2.5 + Math.random() * 2.5}s linear ${Math.random() * 2}s infinite`;
+      layer.appendChild(d);
+    }
+    if (typeof playSfx === 'function') playSfx('pickup');
     $('btnOverReturnLobby').disabled = state.myToken !== state.hostToken;
     $('gameOverModal').classList.remove('hidden');
   });
@@ -1771,6 +2182,7 @@
     const me = getMyTank();
     if (!me || state.phase !== 'aiming' || !me.alive || me.locked) return;
     me.locked = true;
+    state.lastPower = me.power;
     playSfx('click');
     socket.emit('player:lock', { x: me.x, angle: me.angle, power: me.power });
     updateHud();

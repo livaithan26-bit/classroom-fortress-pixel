@@ -87,6 +87,44 @@
     [class*="bg-cyan-500\/"] * { color: #2a1d45 !important; }
     input { background: #ffffff !important; color: #2a1d45 !important; border: 3px solid #2a1d45 !important; }
     input::placeholder { color: #9a8fc0; }
+    @keyframes winBounce { 0%,100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-10px) scale(1.04); } }
+    @keyframes winGlow { 0%,100% { opacity: .75; transform: scale(.95); } 50% { opacity: 1; transform: scale(1.05); } }
+    @keyframes crownBob { 0%,100% { transform: translateY(0) rotate(-6deg); } 50% { transform: translateY(-6px) rotate(6deg); } }
+    @keyframes confettiFall { 0% { transform: translateY(-20px) rotate(0); opacity: 1; } 100% { transform: translateY(110vh) rotate(720deg); opacity: .9; } }
+
+    /* ===== 현대 게임풍: 대표 그림 배경 + 유리 패널 ===== */
+    body {
+      background: linear-gradient(180deg, rgba(42,32,89,.35) 0%, rgba(42,32,89,.55) 60%, rgba(30,22,64,.85) 100%), url('/img/keyart.jpg') center / cover fixed no-repeat, #2a2059 !important;
+    }
+    body.in-game {
+      background: radial-gradient(circle at 20% 0%, #5b47a8 0%, #3a2d73 50%, #2a2059 100%) !important;
+    }
+    .pixel-box {
+      background: rgba(58, 44, 114, 0.72) !important;
+      backdrop-filter: blur(10px) saturate(1.2);
+      -webkit-backdrop-filter: blur(10px) saturate(1.2);
+      border-color: rgba(42,29,69,.95) !important;
+    }
+    body.in-game .pixel-box { background: rgba(58, 44, 114, 0.92) !important; }
+    .game-logo {
+      font-family: 'Jua', sans-serif;
+      font-size: 54px; line-height: 1.05;
+      background: linear-gradient(180deg, #fff6c9 0%, #ffd166 45%, #ff9f43 100%);
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+      -webkit-text-stroke: 3px #2a1d45;
+      filter: drop-shadow(0 5px 0 #2a1d45);
+      letter-spacing: .02em; margin-bottom: 6px;
+      animation: logoPop 2.4s ease-in-out infinite;
+    }
+    .game-logo span {
+      margin-left: 8px; font-size: 30px; vertical-align: top;
+    }
+    @keyframes logoPop { 0%,100% { transform: scale(1); } 50% { transform: scale(1.03); } }
+    .pixel-btn.bg-amber-400, .pixel-btn.bg-emerald-500, #btnCreateRoom, #btnJoinRoom, #btnStartGame {
+      background-image: linear-gradient(180deg, rgba(255,255,255,.35), rgba(255,255,255,0) 55%);
+    }
+    #btnStartGame:not(:disabled) { animation: startPulse 1.4s ease-in-out infinite; }
+    @keyframes startPulse { 0%,100% { box-shadow: 0 4px 0 #2a1d45, 0 0 0 0 rgba(94,224,160,.6); } 50% { box-shadow: 0 4px 0 #2a1d45, 0 0 0 8px rgba(94,224,160,0); } }
   </style>
 </head>
 <body class="min-h-screen flex flex-col bg-[#0f172a]">
@@ -131,7 +169,7 @@
 
     <div class="pixel-box p-5 sm:p-6 flex flex-col gap-5">
       <div class="text-center">
-        <div class="pixel-font text-amber-400 text-base sm:text-lg mb-1">카툰 포트리스</div>
+        <div class="game-logo">카툰 포트리스<span>20</span></div>
         <p class="text-xs text-slate-300">교사가 방을 만들고, 학생들은 4자리 방 코드로 바로 입장하세요.</p>
       </div>
 
@@ -216,8 +254,8 @@
 
         <!-- Tank Picker -->
         <div>
-          <div class="text-xs font-extrabold text-slate-200 mb-2">내 탱크 선택 (5종)</div>
-          <div id="tankGrid" class="grid grid-cols-2 sm:grid-cols-5 gap-2"></div>
+          <div class="text-xs font-extrabold text-slate-200 mb-2">내 탱크 선택 (7종)</div>
+          <div id="tankGrid" class="grid grid-cols-3 sm:grid-cols-4 xl:grid-cols-7 gap-2"></div>
         </div>
 
         <!-- Map Picker -->
@@ -326,9 +364,20 @@
 
       <!-- Game Over Modal -->
       <div id="gameOverModal" class="hidden absolute inset-0 bg-slate-950/85 flex items-center justify-center z-30 p-4">
-        <div class="pixel-box p-6 max-w-md w-full text-center flex flex-col gap-3">
-          <div class="pixel-font text-amber-400 text-lg">GAME OVER</div>
-          <h3 id="winnerTitle" class="text-xl font-extrabold text-white"></h3>
+        <div id="confettiLayer" style="position:absolute;inset:0;overflow:hidden;pointer-events:none"></div>
+        <div class="pixel-box p-6 max-w-lg w-full text-center flex flex-col gap-3" style="position:relative;max-height:96%;overflow-y:auto">
+          <div class="pixel-font text-amber-400 text-lg">게임 끝!</div>
+          <div id="winnerShowcase" style="display:flex;flex-direction:column;align-items:center;gap:2px">
+            <div style="font-size:44px;line-height:1;animation:crownBob 1.2s ease-in-out infinite">👑</div>
+            <div style="position:relative;width:260px;height:182px;display:flex;align-items:center;justify-content:center">
+              <div style="position:absolute;inset:8px;border-radius:999px;background:radial-gradient(circle,rgba(255,209,102,.85) 0%,rgba(255,143,199,.35) 50%,rgba(0,0,0,0) 72%);animation:winGlow 1.6s ease-in-out infinite"></div>
+              <img id="winnerImg" alt="" style="position:relative;width:240px;height:auto;filter:drop-shadow(0 8px 0 rgba(42,29,69,.6));animation:winBounce 1s ease-in-out infinite" />
+            </div>
+            <div style="display:inline-block;padding:2px 14px;border-radius:999px;background:#ffd166;color:#2a1d45;border:3px solid #2a1d45;font-size:15px">🏆 1등</div>
+            <div id="winnerName" style="font-size:46px;line-height:1.1;color:#fff;text-shadow:0 4px 0 #2a1d45,3px 0 0 #2a1d45,-3px 0 0 #2a1d45,0 -3px 0 #2a1d45;margin-top:4px"></div>
+            <div id="winnerTank" style="font-size:20px;color:#ffd166;text-shadow:0 2px 0 #2a1d45"></div>
+          </div>
+          <h3 id="winnerTitle" class="text-lg text-white"></h3>
           <div id="finalRanking" class="bg-slate-900 border-2 border-slate-700 p-3 text-left text-xs space-y-1 max-h-48 overflow-y-auto"></div>
           <button id="btnOverReturnLobby" class="pixel-btn w-full py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-sm">
             대기실로 돌아가기 (방장)
@@ -372,12 +421,20 @@
         </div>
 
         <div class="flex items-center gap-2">
-          <div class="flex-1 flex flex-col gap-0.5">
-            <input id="powerSlider" type="range" min="10" max="100" value="55" class="w-full accent-amber-400 cursor-pointer" />
-            <div class="flex justify-between text-[10px] text-slate-400 font-bold">
-              <span>가까이 (10%)</span>
-              <span class="text-amber-300">⌨️ Space 바 꾹 눌러 조절 가능</span>
-              <span>멀리 (100%)</span>
+          <div class="flex-1 flex flex-col gap-1">
+            <div id="powerTrack" style="position:relative;height:36px;border-radius:999px;overflow:hidden;border:3px solid #2a1d45;background:linear-gradient(90deg,#5ee0a0 0%,#ffd166 55%,#ff6b6b 100%);box-shadow:0 3px 0 #2a1d45">
+              <div id="powerCover" style="position:absolute;top:0;bottom:0;right:0;left:55%;background:#241a3d"></div>
+              <div style="position:absolute;top:0;bottom:0;left:25%;width:2px;background:rgba(255,255,255,.35)"></div>
+              <div style="position:absolute;top:0;bottom:0;left:50%;width:2px;background:rgba(255,255,255,.35)"></div>
+              <div style="position:absolute;top:0;bottom:0;left:75%;width:2px;background:rgba(255,255,255,.35)"></div>
+              <div id="powerLastMark" class="hidden" style="position:absolute;top:0;bottom:0;width:4px;background:#ffffff;box-shadow:0 0 0 1px #2a1d45" title="지난번 파워"></div>
+              <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:16px;pointer-events:none;text-shadow:0 2px 0 #2a1d45,0 -1px 0 #2a1d45,2px 0 0 #2a1d45,-2px 0 0 #2a1d45">파워&nbsp;<span id="powerBig" style="font-size:20px">55</span></div>
+              <input id="powerSlider" type="range" min="10" max="100" value="55" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;margin:0" />
+            </div>
+            <div class="flex justify-between text-[11px] text-slate-300">
+              <span>가까이</span>
+              <span class="text-amber-300">스페이스바를 꾹 누르면 게이지가 오르내려요 · 흰 선 = 지난번</span>
+              <span>멀리</span>
             </div>
           </div>
           <button id="btnLockShot" class="pixel-btn px-3.5 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs sm:text-sm whitespace-nowrap">

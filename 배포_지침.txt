@@ -1,0 +1,75 @@
+============================================================
+  학급 20인 레트로 픽셀 포트리스 — GitHub & Render 배포 지침
+  (사용자 또는 AI 에이전트(Claude 등) 전달용 작업 지침서)
+============================================================
+
+[1. 프로젝트 개요]
+- 폴더명: classroom-fortress-pixel
+- 기술 스택: Node.js (>=18) + Express + Socket.IO + HTML5 Canvas (16비트 레트로 픽셀 아트)
+- 데이터베이스: 불필요 (메모리 기반, Render 무료 티어 512MB RAM / 0.1 CPU 최적화)
+- 포함된 파일 구조:
+  ├── package.json       (의존성: express, socket.io / 시작 명령: node server.js)
+  ├── render.yaml        (Render 무료 플랜 Blueprint 설정 파일)
+  ├── .gitignore         (node_modules 제외)
+  ├── server.js          (멀티플레이 서버 + 정적 파일 서빙 + 물리/팀킬 2배 반사/재접속 처리)
+  ├── public/
+  │   ├── index.html     (16비트 레트로 픽셀 UI: 입장/대기실/플레이 화면 + Space 파워 안내)
+  │   └── game.js        (16비트 픽셀 Canvas 렌더러 + Socket.IO 클라이언트 + 8비트 효과음)
+  ├── README.md
+  └── 배포_지침.txt       (현재 파일)
+
+------------------------------------------------------------
+[2. AI(Claude 등)에게 GitHub 업로드 및 배포를 맡길 때 지침]
+------------------------------------------------------------
+아래 명령어를 이 프로젝트 폴더(package.json이 있는 위치)에서 순서대로 실행하세요.
+
+Step 1) 로컬 실행 테스트 (선택)
+  npm install
+  npm start
+  -> 브라우저에서 http://localhost:3000 접속해 정상 작동 확인
+
+Step 2) GitHub 새 저장소 생성 및 푸시
+  git init
+  git add .
+  git commit -m "Initial commit: 20-player classroom pixel fortress game"
+  git branch -M main
+  # GitHub에 새 저장소(예: classroom-fortress-pixel)를 만든 뒤 URL 연결:
+  git remote add origin https://github.com/<본인_깃허브_아이디>/classroom-fortress-pixel.git
+  git push -u origin main
+
+  (참고: GitHub CLI `gh`가 설치되어 있다면 아래 한 줄로 저장소 생성 + 푸시 가능)
+  gh repo create classroom-fortress-pixel --public --source=. --remote=origin --push
+
+Step 3) Render 무료 웹 서비스 배포
+  1. https://dashboard.render.com 로그인 (이미 생성된 Render 계정 사용)
+  2. 우측 상단 [New +] -> [Web Service] 클릭 (또는 [Blueprint] 선택 시 render.yaml 자동 인식)
+  3. GitHub 계정 연결 후 `classroom-fortress-pixel` 저장소 선택
+  4. 설정값 확인:
+     - Name: classroom-fortress-pixel (원하는 이름)
+     - Runtime: Node
+     - Branch: main
+     - Build Command: npm install
+     - Start Command: npm start
+     - Instance Type: Free ($0 / month)
+  5. [Deploy Web Service] 클릭 -> 1~2분 후 배포 완료
+  6. 생성된 `https://<서비스이름>.onrender.com` 주소로 접속!
+
+------------------------------------------------------------
+[3. 학급 수업 운영 체크리스트]
+------------------------------------------------------------
+1. 절전 해제 (필수):
+   Render 무료 플랜은 15분간 트래픽이 없으면 서버가 잠듭니다(깨어나는 데 약 1분 소요).
+   수업 시작 2~3분 전에 교사가 먼저 사이트에 접속해 방을 만들어 두세요.
+2. 방 만들기 & 학생 입장:
+   교사가 [방 만들기]를 누르면 4자리 방 코드가 표시됩니다.
+   학생들은 같은 주소로 접속해 4자리 방 코드와 닉네임만 입력하면 입장합니다.
+3. 방장 권한 위임:
+   교사가 기본 방장이 되며, 대기실 목록에서 학생에게 [방장 넘기기]를 누를 수 있고
+   필요 시 [교사 방장 회수] 버튼으로 언제든 되찾을 수 있습니다.
+4. 구현된 게임 규칙 요약:
+   - 팀전(2팀/4팀)에서는 접속자 전원 Ready 완료 시에만 시작 가능
+   - 팀전 팀킬 시 아군 피해의 2배를 발사자 본인에게 즉시 반사
+   - 게임 도중 튕겨도 같은 브라우저로 다시 접속하면 [진행 중인 방으로 재접속]으로 복구
+   - 시작 시 아이템 0개 -> 보급 상자 낙하 시 A/D 이동으로 획득 (더블샷/파워업/회복/순간이동/방어막/바람무시)
+   - 동시 조준 20초(WASD + Space 꾹 눌러 발사 거리 조절) -> 1명씩 순차 발사 전원 관람
+   - 탱크 5종(캐논/미사일/멀티/빅풋/스나이퍼), 맵 4종(초원/절벽/하늘섬/화산)

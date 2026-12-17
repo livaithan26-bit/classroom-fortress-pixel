@@ -1,0 +1,16 @@
+{
+  "name": "classroom-fortress-pixel",
+  "version": "1.0.0",
+  "description": "20인 학급용 레트로 픽셀 아트 포트리스 멀티플레이 웹 게임 (Render 무료 서버 최적화)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1"
+  }
+}

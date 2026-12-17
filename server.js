@@ -27,8 +27,14 @@ const TANKS = {
   missile: { id: 'missile', name: '미사일',   hp: 95,  fuel: 95,  dmg: 42, blast: 26, windMul: 0.4,  shots: 1, spread: 0, color: '#f43f5e' },
   multi:   { id: 'multi',   name: '멀티',     hp: 95,  fuel: 105, dmg: 16, blast: 22, windMul: 1.0,  shots: 3, spread: 7, color: '#a855f7' },
   bigfoot: { id: 'bigfoot', name: '빅풋',     hp: 115, fuel: 85,  dmg: 22, blast: 62, windMul: 1.1,  shots: 1, spread: 0, color: '#f59e0b' },
-  sniper:  { id: 'sniper',  name: '스나이퍼', hp: 85,  fuel: 160, dmg: 38, blast: 20, windMul: 0.55, shots: 1, spread: 0, color: '#10b981' }
+  sniper:  { id: 'sniper',  name: '스나이퍼', hp: 85,  fuel: 160, dmg: 38, blast: 20, windMul: 0.55, shots: 1, spread: 0, color: '#10b981' },
+  // 땅 파기 전문: 피해는 작지만 땅을 아주 깊게 판다 (밑이 뚫리면 탱크가 떨어져 탈락)
+  driller: { id: 'driller', name: '드릴',     hp: 105, fuel: 100, dmg: 12, blast: 46, dig: 3.2, windMul: 0.9, shots: 1, spread: 0, color: '#eab308' },
+  // 유도 미사일: 착탄 지점 근처 적에게 자동으로 꺾여 들어가지만 피해는 작다
+  homing:  { id: 'homing',  name: '유도',     hp: 90,  fuel: 110, dmg: 17, blast: 22, windMul: 0.8, shots: 1, spread: 0, homing: true, color: '#22d3ee' }
 };
+const HOMING_RADIUS = 190;
+const HOMING_ACCEL = 1100;
 
 const ITEM_KEYS = ['double', 'powerup', 'heal', 'teleport', 'shield', 'nowind'];
 const MAP_IDS = ['meadow', 'cliffs', 'islands', 'volcano'];
@@ -75,12 +81,12 @@ function getTerrainY(terrain, x) {
   return terrain[ix];
 }
 
-function deformTerrain(terrain, cx, cy, radius) {
+function deformTerrain(terrain, cx, cy, radius, digMul = 1) {
   const minX = Math.max(0, Math.floor(cx - radius));
   const maxX = Math.min(WORLD_W - 1, Math.ceil(cx + radius));
   for (let x = minX; x <= maxX; x++) {
     const dx = x - cx;
-    const dy = Math.sqrt(Math.max(0, radius * radius - dx * dx));
+    const dy = Math.sqrt(Math.max(0, radius * radius - dx * dx)) * digMul;
     const craterBottom = Math.round(cy + dy);
     if (craterBottom > terrain[x]) {
       terrain[x] = Math.min(WORLD_H + 30, craterBottom);
@@ -256,7 +262,11 @@ function checkAllLocked(room) {
   }
 }
 
-function simulateProjectile(room, shooter, vx, vy, windMul, dmgBase, blast, isTeleport, color) {
+function simulateProjectile(room, shooter, vx, vy, windMul, dmgBase, blast, isTeleport, color, opts = {}) {
+  const digMul = opts.dig || 1;
+  const homing = !!opts.homing && !isTeleport;
+  let homingTarget = null;
+  const path = homing ? [] : null;
   const rad = (shooter.angle * Math.PI) / 180;
   let x = shooter.x + Math.cos(rad) * 18;
   let y = shooter.y - Math.sin(rad) * 18;
@@ -270,8 +280,31 @@ function simulateProjectile(room, shooter, vx, vy, windMul, dmgBase, blast, isTe
     steps++;
     vx += room.wind * windMul * dt;
     vy += GRAVITY * dt;
+    if (homing && vy > 0) {
+      // 내려오는 중에 가까운 적을 찾아 그쪽으로 꺾음
+      if (!homingTarget || !homingTarget.alive) {
+        let best = null, bestD = HOMING_RADIUS;
+        for (const t of room.players.values()) {
+          if (!t.alive || t.token === shooter.token) continue;
+          if (room.settings.mode === 'team' && t.team === shooter.team) continue;
+          const d = Math.hypot(t.x - x, t.y - y);
+          if (d < bestD) { bestD = d; best = t; }
+        }
+        homingTarget = best;
+      }
+      if (homingTarget) {
+        const dx = homingTarget.x - x, dy = homingTarget.y - y;
+        const d = Math.max(1, Math.hypot(dx, dy));
+        vx += (dx / d) * HOMING_ACCEL * dt;
+        vy += (dy / d) * HOMING_ACCEL * dt - GRAVITY * dt * 0.7;
+        const sp = Math.hypot(vx, vy);
+        const maxSp = 520;
+        if (sp > maxSp) { vx *= maxSp / sp; vy *= maxSp / sp; }
+      }
+    }
     x += vx * dt;
     y += vy * dt;
+    if (path && steps % 2 === 0) path.push([Math.round(x), Math.round(y)]);
 
     if (x < -50 || x > WORLD_W + 50 || y > WORLD_H + 50) {
       break;
@@ -306,8 +339,13 @@ function simulateProjectile(room, shooter, vx, vy, windMul, dmgBase, blast, isTe
     impactY: Math.round(y),
     hits: [],
     drops: [],
-    teleportPos: null
+    teleportPos: null,
+    flightSec: steps * dt,
+    dig: digMul,
+    path,
+    homed: !!homingTarget
   };
+  if (path) path.push([Math.round(x), Math.round(y)]);
 
   if (!hit) return result;
 
@@ -320,7 +358,7 @@ function simulateProjectile(room, shooter, vx, vy, windMul, dmgBase, blast, isTe
     return result;
   }
 
-  deformTerrain(room.terrain, x, y, blast);
+  deformTerrain(room.terrain, x, y, blast, digMul);
 
   for (const t of room.players.values()) {
     if (!t.alive) continue;
@@ -455,7 +493,8 @@ function resolveFiringPhase(room) {
           Math.round(spec.dmg * (isPowerup ? 1.35 : 1.0)),
           spec.blast,
           isTeleport,
-          color
+          color,
+          { dig: spec.dig || 1, homing: !!spec.homing }
         );
         sim.vx = Number(initVx.toFixed(2));
         sim.vy = Number(initVy.toFixed(2));
@@ -487,11 +526,25 @@ function resolveFiringPhase(room) {
     finalState: serializeGameState(room)
   });
 
-  // Auto-advance timer based on shot count and playback speed
-  const estMs = Math.max(3500, Math.round((shots.length * 2900) / room.playbackSpeed) + 2500);
+  // 실제 포탄 비행시간을 더해 재생 시간을 계산 (학생 화면에서 마지막 순서까지 다 보이도록)
+  // 한 발당: 가장 오래 나는 포탄 비행시간 + 다음 발사 전 대기 0.6초 + 여유 0.5초 (1배속 기준)
+  room.replayWorkSec = shots.reduce((sum, sh) => {
+    const flight = sh.projectiles.reduce((m, pr) => Math.max(m, pr.flightSec || 0), 0);
+    return sum + flight + 1.1;
+  }, 0);
+  room.replayProgressSec = 0;
+  room.replayLastTick = Date.now();
+  room.replayWinnerTitle = winnerTitle;
+  scheduleReplayAdvance(room);
+}
+
+function scheduleReplayAdvance(room) {
+  if (room.replayTimeout) clearTimeout(room.replayTimeout);
+  const remainSec = Math.max(0, room.replayWorkSec - room.replayProgressSec);
+  const ms = Math.max(3500, Math.round((remainSec / room.playbackSpeed) * 1000) + 3000);
   room.replayTimeout = setTimeout(() => {
-    advanceAfterReplay(room, winnerTitle);
-  }, estMs);
+    advanceAfterReplay(room, room.replayWinnerTitle);
+  }, ms);
 }
 
 function advanceAfterReplay(room, winnerTitle) {
@@ -827,6 +880,15 @@ io.on('connection', (socket) => {
     const ctx = getCtx();
     if (!ctx || ctx.room.hostToken !== ctx.player.token) return;
     if ([1, 2, 3].includes(Number(speed))) {
+      const room = ctx.room;
+      if (room.status === 'firing' && room.replayLastTick) {
+        // 배속을 바꾸면 남은 재생 시간을 다시 계산
+        const now = Date.now();
+        room.replayProgressSec += ((now - room.replayLastTick) / 1000) * room.playbackSpeed;
+        room.replayLastTick = now;
+        room.playbackSpeed = Number(speed);
+        scheduleReplayAdvance(room);
+      }
       ctx.room.playbackSpeed = Number(speed);
       io.to(ctx.room.code).emit('game:speedChanged', { speed: ctx.room.playbackSpeed });
     }

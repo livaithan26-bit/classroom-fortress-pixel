@@ -286,6 +286,7 @@
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
           ${(isHost && !pIsHost && p.connected) ? `<button data-give-host="${p.token}" class="px-1.5 py-0.5 bg-slate-800 hover:bg-amber-500/30 border border-amber-400/50 text-amber-300 text-[10px] font-bold">방장 넘기기</button>` : ''}
+          ${(isHost && !pIsMe && p.token !== lb.creatorToken) ? `<button data-kick="${p.token}" data-kick-name="${p.name}" style="background:#ff6b6b;color:#2a1d45;border:2px solid #2a1d45;border-radius:8px" class="px-1.5 py-0.5 text-[10px] font-bold">강퇴</button>` : ''}
           <span class="px-2 py-0.5 border text-[10px] font-extrabold ${p.ready ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500' : 'bg-slate-800 text-slate-400 border-slate-700'}">
             ${p.ready ? 'READY' : '대기'}
           </span>
@@ -299,6 +300,16 @@
         if (!me) return;
         playSfx('click');
         socket.emit('player:switchTeam', { team: (me.team + 1) % lb.settings.teamCount });
+      });
+    });
+    list.querySelectorAll('[data-kick]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (!confirm(`${btn.dataset.kickName} 님을 대기실에서 내보낼까요?`)) return;
+        playSfx('click');
+        socket.emit('room:kick', { targetToken: btn.dataset.kick }, (res) => {
+          if (res && !res.ok) showToast(res.error);
+          else if (res && res.ok) showToast(`${res.name} 님을 내보냈습니다.`);
+        });
       });
     });
     list.querySelectorAll('[data-give-host]').forEach(btn => {
@@ -1953,6 +1964,18 @@
   }
 
   // ==================== SOCKET EVENTS ====================
+  socket.on('room:kicked', () => {
+    // 방장에게 강퇴당하면 첫 화면으로
+    clearSession();
+    state.roomCode = null;
+    state.myToken = null;
+    state.lobby = null;
+    state.inGame = false;
+    showView('entry');
+    checkSavedSessionBanner();
+    showToast('방장이 대기실에서 내보냈어요. 다시 들어가려면 방 코드를 입력하세요.');
+  });
+
   socket.on('lobby:update', (lb) => {
     state.lobby = lb;
     state.inGame = false;

@@ -725,6 +725,29 @@ io.on('connection', (socket) => {
     broadcastLobby(ctx.room);
   });
 
+  // 방장이 대기실에서 학생을 강퇴
+  socket.on('room:kick', ({ targetToken }, cb) => {
+    const ctx = getCtx();
+    if (!ctx) return;
+    const { room, player } = ctx;
+    if (room.hostToken !== player.token) return cb && cb({ ok: false, error: '방장만 강퇴할 수 있습니다.' });
+    if (room.status !== 'lobby') return cb && cb({ ok: false, error: '대기실에서만 강퇴할 수 있습니다.' });
+    if (targetToken === player.token) return cb && cb({ ok: false, error: '자기 자신은 강퇴할 수 없습니다.' });
+    if (targetToken === room.creatorToken) return cb && cb({ ok: false, error: '방을 만든 사람은 강퇴할 수 없습니다.' });
+    const target = room.players.get(targetToken);
+    if (!target) return cb && cb({ ok: false, error: '이미 나간 참가자입니다.' });
+    room.players.delete(targetToken);
+    if (target.socketId) {
+      const s = io.sockets.sockets.get(target.socketId);
+      if (s) {
+        s.emit('room:kicked', { roomCode: room.code });
+        s.leave(room.code);
+      }
+    }
+    broadcastLobby(room);
+    cb && cb({ ok: true, name: target.name });
+  });
+
   socket.on('room:reclaimHost', () => {
     const ctx = getCtx();
     if (!ctx) return;

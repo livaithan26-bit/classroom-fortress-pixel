@@ -210,6 +210,7 @@
     // Mode & settings
     $('btnModeTeam').className = `pixel-btn py-1.5 text-xs font-extrabold ${lb.settings.mode === 'team' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300'}`;
     $('btnModeFfa').className = `pixel-btn py-1.5 text-xs font-extrabold ${lb.settings.mode === 'ffa' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300'}`;
+    $('botBox').classList.toggle('hidden', !isHost);
     $('btnModeTeam').disabled = !isHost;
     $('btnModeFfa').disabled = !isHost;
     $('teamCountBox').classList.toggle('hidden', lb.settings.mode !== 'team');
@@ -285,7 +286,7 @@
           <span class="text-[10px] text-slate-400">${TANKS[p.tankId].name}${!p.connected ? ' (오프라인)' : ''}</span>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          ${(isHost && !pIsHost && p.connected) ? `<button data-give-host="${p.token}" class="px-1.5 py-0.5 bg-slate-800 hover:bg-amber-500/30 border border-amber-400/50 text-amber-300 text-[10px] font-bold">방장 넘기기</button>` : ''}
+          ${(isHost && !pIsHost && p.connected && !p.isBot) ? `<button data-give-host="${p.token}" class="px-1.5 py-0.5 bg-slate-800 hover:bg-amber-500/30 border border-amber-400/50 text-amber-300 text-[10px] font-bold">방장 넘기기</button>` : ''}
           ${(isHost && !pIsMe && p.token !== lb.creatorToken) ? `<button data-kick="${p.token}" data-kick-name="${p.name}" style="background:#ff6b6b;color:#2a1d45;border:2px solid #2a1d45;border-radius:8px" class="px-1.5 py-0.5 text-[10px] font-bold">강퇴</button>` : ''}
           <span class="px-2 py-0.5 border text-[10px] font-extrabold ${p.ready ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500' : 'bg-slate-800 text-slate-400 border-slate-700'}">
             ${p.ready ? 'READY' : '대기'}
@@ -2266,6 +2267,41 @@
       saveSession(res.roomCode, res.token, name);
       showView('lobby');
       renderLobby();
+    });
+  });
+
+  // 컴퓨터와 연습하기: 방을 만들고 컴퓨터 3명을 넣은 뒤 개인전으로 설정
+  $('btnPracticeBots').addEventListener('click', () => {
+    ensureAudio(); playSfx('click');
+    const name = $('inputNickname').value.trim() || '선생님';
+    socket.emit('room:create', { name, tankId: 'cannon' }, (res) => {
+      if (!res || !res.ok) return showEntryError(res?.error || '방 생성 실패');
+      state.roomCode = res.roomCode;
+      state.myToken = res.token;
+      state.lobby = res.lobby;
+      saveSession(res.roomCode, res.token, name);
+      showView('lobby');
+      renderLobby();
+      socket.emit('room:updateSettings', { mode: 'ffa' });
+      socket.emit('room:addBot', { level: state.botLevel || 'normal', count: 3 }, () => showToast('🤖 컴퓨터 3명이 들어왔어요. 게임 시작을 누르세요!'));
+    });
+  });
+
+  document.querySelectorAll('.botLevelBtn').forEach(b => {
+    b.addEventListener('click', () => {
+      playSfx('click');
+      state.botLevel = b.dataset.level;
+      document.querySelectorAll('.botLevelBtn').forEach(x => {
+        x.className = `botLevelBtn pixel-btn px-2 py-1 text-xs ${x.dataset.level === state.botLevel ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300'}`;
+      });
+    });
+  });
+  document.querySelectorAll('.botAddBtn').forEach(b => {
+    b.addEventListener('click', () => {
+      playSfx('click');
+      socket.emit('room:addBot', { level: state.botLevel || 'normal', count: Number(b.dataset.bots) }, (res) => {
+        if (res && !res.ok) showToast(res.error);
+      });
     });
   });
 

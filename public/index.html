@@ -234,6 +234,9 @@
           <button id="btnCreateRoom" class="pixel-btn w-full py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-sm">
             새 방 만들기
           </button>
+          <button id="btnPracticeBots" class="pixel-btn w-full py-2 text-sm" style="background:linear-gradient(180deg,#c4b5fd,#8b5cf6);color:#1b1430">
+            🤖 컴퓨터와 연습하기
+          </button>
         </div>
 
         <!-- Join Room (Students) -->
@@ -296,6 +299,19 @@
               <button data-time="30" class="turnTimeBtn pixel-btn py-1.5 text-xs font-extrabold bg-slate-800 text-slate-300">30초</button>
             </div>
           </div>
+        </div>
+
+        <!-- 컴퓨터 플레이어 추가 (방장 전용, 연습용) -->
+        <div id="botBox" class="bg-slate-900 border-2 border-slate-700 p-2.5 flex flex-wrap items-center gap-2">
+          <span class="text-[12px] text-slate-300">🤖 컴퓨터 추가</span>
+          <div class="flex gap-1" id="botLevelBtns">
+            <button data-level="easy" class="botLevelBtn pixel-btn px-2 py-1 text-xs bg-slate-800 text-slate-300">쉬움</button>
+            <button data-level="normal" class="botLevelBtn pixel-btn px-2 py-1 text-xs bg-indigo-600 text-white">보통</button>
+            <button data-level="hard" class="botLevelBtn pixel-btn px-2 py-1 text-xs bg-slate-800 text-slate-300">어려움</button>
+          </div>
+          <button data-bots="1" class="botAddBtn pixel-btn px-3 py-1 text-xs bg-emerald-500 text-slate-950">+1명</button>
+          <button data-bots="3" class="botAddBtn pixel-btn px-3 py-1 text-xs bg-emerald-500 text-slate-950">+3명</button>
+          <span class="text-[11px] text-slate-400">빼려면 목록에서 강퇴</span>
         </div>
 
         <!-- Tank Picker -->

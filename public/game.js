@@ -397,7 +397,14 @@
     const shooter = state.players.find(p => p.token === shot.shooterToken);
     if (shooter) {
       shooter.angle = shot.angle;
+      shooter.fireT = performance.now();
       centerCameraOn(shooter.x, 0.45);
+      // 포구 불꽃
+      const rad = (shot.angle * Math.PI) / 180;
+      const tipX = shooter.x + Math.cos(rad) * 46, tipY = shooter.y - 18 - Math.sin(rad) * 46;
+      state.particles.push({ kind: 'muzzle', x: tipX, y: tipY, vx: 0, vy: 0, r: 46, life: 1, rot: -rad });
+      state.particles.push({ kind: 'fx', id: 'smoke', x: tipX, y: tipY, vx: Math.cos(rad) * 30, vy: -20, r: 34, life: 1, rot: 0, grow: 30 });
+      addShake(3);
     }
     const tmTag = state.settings.mode === 'team' ? ` [${TEAM_META[shot.team].name}]` : '';
     $('shooterBanner').textContent = `[${state.replayIdx}/${state.replayShots.length}] ${shot.shooterName}${tmTag} 발사!`;
@@ -436,14 +443,23 @@
     playSfx('boom');
     deformTerrainClient(p.impactX, p.impactY, p.blast, p.dig || 1);
     spawnPixelParticles(p.impactX, p.impactY, p.color, 26);
+    spawnExplosionFx(p.impactX, p.impactY, p.blast, (p.hits || []).length > 0);
 
     (p.hits || []).forEach(h => {
       const target = state.players.find(t => t.token === h.targetToken);
       if (target) {
         target.hp = h.hpAfter;
         if (h.died) target.alive = false;
-        addFloatText(target.x, target.y - 22, `-${h.dmg}`, '#f87171');
-        if (h.died) spawnPixelParticles(target.x, target.y, '#ef4444', 32);
+        target.hitT = performance.now();
+        const crit = h.dmg >= 35;
+        addFloatText(target.x, target.y - 30, crit ? `치명타! -${h.dmg}` : `-${h.dmg}`, crit ? '#ffd166' : '#ff7b7b', { big: true });
+        state.particles.push({ kind: 'fx', id: 'sparkle', x: target.x, y: target.y - 10, vx: 0, vy: 0, r: 70, life: 1, rot: Math.random() * 6 });
+        addShake(crit ? 14 : 9);
+        if (h.died) {
+          spawnPixelParticles(target.x, target.y, '#ef4444', 32);
+          state.particles.push({ kind: 'ko', x: target.x, y: target.y - 30, vx: 0, vy: 0, r: 80, life: 1 });
+          addShake(18);
+        }
       }
 
       if (h.isFriendly && h.reflectDmg > 0 && shooter) {
@@ -493,7 +509,15 @@
     // Particles / texts / beams
     for (let i = state.particles.length - 1; i >= 0; i--) {
       const pt = state.particles[i];
-      if (pt.kind === 'burst') {
+      if (pt.kind === 'flash') { pt.life -= dt * 6; } else if (pt.kind === 'fx' || pt.kind === 'muzzle' || pt.kind === 'boom' || pt.kind === 'ring' || pt.kind === 'ko') {
+        pt.x += (pt.vx || 0) * dt;
+        pt.y += (pt.vy || 0) * dt;
+        if (pt.grow) pt.r += pt.grow * dt;
+        pt.life -= dt * (pt.kind === 'muzzle' ? 7 : pt.kind === 'boom' ? 1.6 : pt.kind === 'ring' ? 2.6 : pt.kind === 'ko' ? 0.6 : 1.4);
+      } else if (pt.kind === 'chunk') {
+        pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vy += 520 * dt; pt.rot += pt.vr * dt;
+        pt.life -= dt * 1.1;
+      } else if (pt.kind === 'burst') {
         pt.life -= dt * 3.2;
       } else if (pt.kind === 'smoke') {
         pt.x += pt.vx * dt;
@@ -508,6 +532,7 @@
       }
       if (pt.life <= 0) state.particles.splice(i, 1);
     }
+    if (state.shake) { state.shake *= Math.exp(-dt * 9); if (state.shake < 0.3) state.shake = 0; }
     for (let i = state.floatTexts.length - 1; i >= 0; i--) {
       const ft = state.floatTexts[i];
       ft.y -= 26 * dt;
@@ -521,7 +546,10 @@
 
     if (state.phase === 'aiming') {
       const rem = Math.max(0, (state.aimEndsAt - Date.now()) / 1000);
-      $('timerText').textContent = rem.toFixed(1) + 's';
+      $('timerText').textContent = rem.toFixed(1);
+      const tt = (state.settings && state.settings.turnTime) || 20;
+      $('timerRing').style.strokeDashoffset = String(100.5 * (1 - Math.min(1, rem / tt)));
+      $('timerChip').classList.toggle('urgent', rem <= 5);
 
       const me = getMyTank();
       if (me && me.alive && !me.locked) {
@@ -1519,6 +1547,28 @@
     ctx.restore();
   }
 
+  // ===== 제미나이로 만든 전투 효과 그림 =====
+  const FX_IMG = {};
+  ['explosion', 'shockwave', 'smoke', 'muzzle', 'dirt', 'sparkle', 'shield', 'dizzy'].forEach(id => {
+    const im = new Image();
+    im.src = `/img/fx_${id}.png`;
+    FX_IMG[id] = im;
+  });
+  function fxReady(id) { const im = FX_IMG[id]; return im && im.complete && im.naturalWidth > 0; }
+  function drawFx(id, x, y, size, rot, alpha) {
+    if (!fxReady(id)) return false;
+    const im = FX_IMG[id];
+    const w = size, h = size * im.naturalHeight / im.naturalWidth;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+    ctx.translate(x, y);
+    if (rot) ctx.rotate(rot);
+    ctx.drawImage(im, -w / 2, -h / 2, w, h);
+    ctx.restore();
+    return true;
+  }
+  function addShake(mag) { state.shake = Math.max(state.shake || 0, mag); }
+
   // ===== 탱크별 포탄 디자인 =====
   const TRAIL_COL = {
     cannon: [255, 220, 140], missile: [255, 140, 60], multi: [216, 150, 255], bigfoot: [255, 190, 90],
@@ -1633,11 +1683,20 @@
     ctx.translate(x, y + TANK_RADIUS - 14 * TANK_SCALE);
     ctx.scale(TANK_SCALE, TANK_SCALE);
     ctx.rotate(tilt);
+    const tnow = performance.now();
+    const hitK = t.hitT ? Math.max(0, 1 - (tnow - t.hitT) / 260) : 0;
+    const fireK = t.fireT ? Math.max(0, 1 - (tnow - t.fireT) / 220) : 0;
+    if (fireK) ctx.translate((t.angle > 90 ? 1 : -1) * 4 * fireK, 0);           // 반동
+    if (hitK) { ctx.translate(0, 14); ctx.scale(1 + 0.16 * hitK, 1 - 0.16 * hitK); ctx.translate(0, -14); ctx.translate(Math.sin(tnow * 0.08) * 2.5 * hitK, 0); }
+    if (hitK > 0.4) ctx.filter = 'brightness(2.4) saturate(0.4)';               // 맞으면 하얗게 번쩍
     drawTankAt(t.tankId, bodyCol, t.angle, tilt);
+    ctx.filter = 'none';
     ctx.restore();
     if (isMe && state.phase === 'aiming' && t.alive && !t.locked) drawPowerGauge(t, now);
 
-    if (t.shieldActive) {
+    if (t.shieldActive && drawFx('shield', x, y - 6, 92 + Math.sin(now * 0.006) * 4, 0, 0.75)) {
+      // 방어막 그림
+    } else if (t.shieldActive) {
       ctx.strokeStyle = 'rgba(96,165,250,0.9)';
       ctx.fillStyle = 'rgba(96,165,250,0.15)';
       ctx.lineWidth = 2.5;
@@ -1762,7 +1821,9 @@
 
     ctx.save();
     const offsetY = Math.max(0, (H - WORLD_H * state.camZoom) * 0.5);
-    ctx.translate(-state.camX * state.camZoom, offsetY);
+    const sh = state.shake || 0;
+    const shx = sh ? (Math.random() - 0.5) * sh * 2 : 0, shy = sh ? (Math.random() - 0.5) * sh * 2 : 0;
+    ctx.translate(-state.camX * state.camZoom + shx, offsetY + shy);
     ctx.scale(state.camZoom, state.camZoom);
 
     drawWorldBackdrop(sc, now, state.camX);
@@ -1794,6 +1855,67 @@
 
     // Explosion particles
     state.particles.forEach(pt => {
+      const lf = Math.max(0, pt.life);
+      if (pt.kind === 'flash') {
+        // 터지는 순간 번쩍이는 빛
+        const g = ctx.createRadialGradient(pt.x, pt.y, 0, pt.x, pt.y, pt.r);
+        g.addColorStop(0, `rgba(255,250,220,${0.9 * lf})`);
+        g.addColorStop(0.4, `rgba(255,200,90,${0.5 * lf})`);
+        g.addColorStop(1, 'rgba(255,160,60,0)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2); ctx.fill();
+        return;
+      }
+      if (pt.kind === 'boom') {
+        const k = 1 - lf;
+        if (!drawFx('explosion', pt.x, pt.y, pt.r * (0.55 + k * 0.75), pt.rot * 0.2, Math.min(1, lf * 1.8))) {
+          ctx.globalAlpha = lf; ctx.fillStyle = '#ffb347'; ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.r * 0.4 * (0.6 + k), 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+        return;
+      }
+      if (pt.kind === 'ring') {
+        const k = 1 - lf;
+        if (!drawFx('shockwave', pt.x, pt.y - 6, pt.r * (0.5 + k * 1.2), 0, lf * 0.9)) {
+          ctx.globalAlpha = lf * 0.7; ctx.strokeStyle = '#fff3c4'; ctx.lineWidth = 6 * lf;
+          ctx.beginPath(); ctx.ellipse(pt.x, pt.y, pt.r * (0.3 + k), pt.r * (0.12 + k * 0.3), 0, 0, Math.PI * 2); ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+        return;
+      }
+      if (pt.kind === 'muzzle') {
+        if (!drawFx('muzzle', pt.x, pt.y, pt.r * (0.8 + (1 - lf) * 0.5), pt.rot, lf)) {
+          ctx.globalAlpha = lf; ctx.fillStyle = '#fff1a8'; ctx.beginPath(); ctx.arc(pt.x, pt.y, 10 * lf + 4, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+        return;
+      }
+      if (pt.kind === 'fx') {
+        if (!drawFx(pt.id, pt.x, pt.y, pt.r, pt.rot, lf * (pt.id === 'smoke' ? 0.85 : 1))) {
+          ctx.globalAlpha = lf * 0.6; ctx.fillStyle = pt.id === 'smoke' ? '#cbd5e1' : '#fde047';
+          ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.r * 0.3, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+        return;
+      }
+      if (pt.kind === 'chunk') {
+        ctx.save(); ctx.globalAlpha = Math.min(1, lf * 2);
+        ctx.translate(pt.x, pt.y); ctx.rotate(pt.rot);
+        ctx.fillStyle = pt.color; ctx.strokeStyle = OUT; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(-pt.r, -pt.r * 0.6); ctx.lineTo(pt.r * 0.8, -pt.r); ctx.lineTo(pt.r, pt.r * 0.7); ctx.lineTo(-pt.r * 0.6, pt.r); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.restore();
+        return;
+      }
+      if (pt.kind === 'ko') {
+        const k = 1 - lf;
+        const y = pt.y - k * 30;
+        drawFx('dizzy', pt.x, y, pt.r, k * 8, Math.min(1, lf * 2));
+        ctx.globalAlpha = Math.min(1, lf * 2);
+        ctx.font = Math.round(30 + Math.max(0, 1 - k * 5) * 20) + 'px ' + CFONT;
+        ctx.textAlign = 'center'; ctx.lineWidth = 6; ctx.strokeStyle = OUT;
+        ctx.strokeText('K.O.!', pt.x, y - 30); ctx.fillStyle = '#ff6b6b'; ctx.fillText('K.O.!', pt.x, y - 30);
+        ctx.globalAlpha = 1;
+        return;
+      }
       if (pt.kind === 'smoke') {
         ctx.globalAlpha = Math.max(0, pt.life) * 0.75;
         ctx.fillStyle = '#d1d5db';
@@ -1836,14 +1958,18 @@
 
     // Floating Texts
     state.floatTexts.forEach(ft => {
-      ctx.globalAlpha = Math.max(0, ft.life);
-      ctx.font = '20px ' + CFONT;
+      const age = (now - (ft.t0 || now)) / 1000;
+      const pop = 1 + Math.max(0, 1 - age * 5) * 0.9;   // 처음에 크게 튀어나왔다가 줄어듦
+      ctx.globalAlpha = Math.max(0, Math.min(1, ft.life * 1.5));
+      ctx.font = Math.round((ft.big ? 30 : 20) * pop) + 'px ' + CFONT;
       ctx.textAlign = 'center';
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = '#0f172a';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = ft.big ? 7 : 4;
+      ctx.strokeStyle = OUT;
       ctx.strokeText(ft.text, ft.x, ft.y);
       ctx.fillStyle = ft.color;
       ctx.fillText(ft.text, ft.x, ft.y);
+      if (ft.big) { ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fillText(ft.text, ft.x, ft.y - 2); }
     });
     ctx.globalAlpha = 1;
 
@@ -1851,6 +1977,25 @@
   }
 
   // ==================== HUD & HELPERS ====================
+  function spawnExplosionFx(x, y, blast, hitTank) {
+    const size = 110 + blast * 3.4;
+    state.particles.push({ kind: 'flash', x, y, vx: 0, vy: 0, r: size * 0.9, life: 1 });
+    state.particles.push({ kind: 'boom', x, y: y - blast * 0.25, vx: 0, vy: 0, r: size, life: 1, rot: Math.random() * 6 });
+    state.particles.push({ kind: 'ring', x, y, vx: 0, vy: 0, r: size * 0.9, life: 1 });
+    state.particles.push({ kind: 'fx', id: 'dirt', x, y: y - 14, vx: 0, vy: -20, r: size * 0.8, life: 1, rot: 0, grow: 60 });
+    for (let i = 0; i < 3; i++) {
+      state.particles.push({ kind: 'fx', id: 'smoke', x: x + (Math.random() - 0.5) * blast, y: y - 10 - Math.random() * blast * 0.5, vx: (Math.random() - 0.5) * 40, vy: -30 - Math.random() * 30, r: 40 + blast, life: 1, rot: Math.random() * 6, grow: 40 });
+    }
+    // 흙덩이: 맵 흙 색깔로 튀김
+    const sc = SCENES[state.settings.mapId] || SCENES.meadow;
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.2;
+      const sp = 180 + Math.random() * 260;
+      state.particles.push({ kind: 'chunk', x, y: y - 4, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, r: 3 + Math.random() * 5, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 14, color: sc.soil[i % 3], life: 1 });
+    }
+    addShake(Math.min(16, 4 + blast * 0.18) + (hitTank ? 3 : 0));
+  }
+
   function spawnPixelParticles(x, y, color, count) {
     state.particles.push({ kind: 'burst', x, y, vx: 0, vy: 0, r: 14 + count * 0.9, color: '#fde047', life: 1 });
     for (let i = 0; i < 5; i++) {
@@ -1870,8 +2015,8 @@
     }
   }
 
-  function addFloatText(x, y, text, color) {
-    state.floatTexts.push({ x, y, text, color, life: 1.5 });
+  function addFloatText(x, y, text, color, opts = {}) {
+    state.floatTexts.push({ x, y, text, color, life: 1.5, big: !!opts.big, t0: performance.now() });
   }
 
   function addLog(msg, colClass = 'text-slate-100') {
@@ -1902,10 +2047,14 @@
 
   function updateHud() {
     $('phaseBadge').textContent = state.phase === 'aiming'
-      ? `ROUND ${state.round} · 동시 조준`
-      : `ROUND ${state.round} · 순차 발사 관람`;
+      ? `${state.round}라운드 · 동시 조준`
+      : `${state.round}라운드 · 발사 관람`;
+    $('phaseBadge').classList.toggle('firing', state.phase !== 'aiming');
     const wDir = state.wind > 3 ? '→' : (state.wind < -3 ? '←' : '•');
     $('windText').textContent = `${wDir} ${Math.abs(state.wind)}`;
+    const wPct = Math.min(50, Math.abs(state.wind) / 35 * 50);
+    $('windBarL').style.width = state.wind < 0 ? `${wPct}%` : '0';
+    $('windBarR').style.width = state.wind > 0 ? `${wPct}%` : '0';
     const alive = state.players.filter(p => p.alive).length;
     $('aliveText').textContent = `생존 ${alive} / ${state.players.length}명`;
 
@@ -1914,8 +2063,11 @@
 
     const tmStr = state.settings.mode === 'team' ? ` [${TEAM_META[me.team].name}]` : '';
     $('myTankTitle').textContent = `${me.name}${tmStr} · ${TANKS[me.tankId].name}`;
-    $('myHpText').textContent = `HP ${me.hp}/${me.maxHp}`;
-    $('myHpBar').style.width = `${Math.max(0, (me.hp / me.maxHp) * 100)}%`;
+    if (!$('myTankFace').src.endsWith(`tank_${me.tankId}.png`)) $('myTankFace').src = `/img/tank_${me.tankId}.png`;
+    $('myHpText').textContent = `체력 ${me.hp}/${me.maxHp}`;
+    const hpFrac = Math.max(0, me.hp / me.maxHp);
+    $('myHpBar').style.width = `${hpFrac * 100}%`;
+    $('myHpBar').className = `stat-fill hp ${hpFrac <= 0.25 ? 'low' : (hpFrac <= 0.5 ? 'mid' : '')}`;
 
     const maxFuel = TANKS[me.tankId].fuel;
     const fuelPct = Math.round((me.fuel / maxFuel) * 100);
@@ -1923,7 +2075,7 @@
     $('myFuelBar').style.width = `${fuelPct}%`;
 
     $('angleReadout').textContent = `${me.angle > 90 ? '◀ ' : '▶ '}${Math.round(me.angle > 90 ? 180 - me.angle : me.angle)}°`;
-    $('powerReadout').textContent = `${Math.round(me.power)}%`;
+    $('powerReadout').textContent = `${Math.round(me.power)}`;
     $('powerSlider').value = Math.round(me.power);
     $('powerCover').style.left = `${Math.round(me.power)}%`;
     $('powerBig').textContent = Math.round(me.power);
@@ -1945,8 +2097,8 @@
       const btn = document.createElement('button');
       if (itemId) {
         const it = ITEMS[itemId];
-        btn.className = 'pixel-btn p-1.5 bg-slate-800 hover:bg-indigo-600/40 flex flex-col items-center justify-center text-center';
-        btn.innerHTML = `<span class="text-xs font-extrabold text-amber-300">${it.icon}</span><span class="text-[10px] font-bold text-white truncate w-full">${i + 1}.${it.name}</span>`;
+        btn.className = 'item-tile';
+        btn.innerHTML = `<span class="key">${i + 1}</span><img src="/img/ic_${itemId}.png" alt="" onerror="this.replaceWith(Object.assign(document.createElement('span'),{textContent:'${it.icon}',className:'text-amber-300'}))" /><span class="nm">${it.name}</span>`;
         btn.title = it.desc;
         btn.addEventListener('click', () => {
           if (state.phase === 'aiming' && me.alive && !me.locked) {
@@ -1955,8 +2107,8 @@
           }
         });
       } else {
-        btn.className = 'p-1.5 bg-slate-900 border-2 border-dashed border-slate-700 flex flex-col items-center justify-center text-[10px] text-slate-600';
-        btn.innerHTML = `<span>${i + 1}</span><span>빈 칸</span>`;
+        btn.className = 'item-empty';
+        btn.innerHTML = `${i + 1}`;
         btn.disabled = true;
       }
       slots.appendChild(btn);

@@ -125,6 +125,52 @@
     }
     #btnStartGame:not(:disabled) { animation: startPulse 1.4s ease-in-out infinite; }
     @keyframes startPulse { 0%,100% { box-shadow: 0 4px 0 #2a1d45, 0 0 0 0 rgba(94,224,160,.6); } 50% { box-shadow: 0 4px 0 #2a1d45, 0 0 0 8px rgba(94,224,160,0); } }
+
+    /* ===== 게임 화면 HUD (모바일 게임풍) ===== */
+    .hud-round { padding: 6px 14px; border-radius: 999px; border: 3px solid #2a1d45; box-shadow: 0 3px 0 #2a1d45;
+      background: linear-gradient(180deg, #ffb3d9, #ff7ab8); color: #2a1d45; font-size: 15px; }
+    .hud-round.firing { background: linear-gradient(180deg, #ffe08a, #ffb020); }
+    .hud-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px 4px 6px; border-radius: 999px;
+      background: linear-gradient(180deg, #4b3a94, #35286e); border: 3px solid #2a1d45; box-shadow: 0 3px 0 #2a1d45; }
+    .hud-chip.small { padding: 2px 10px 2px 4px; }
+    .hud-ic { width: 30px; height: 30px; object-fit: contain; filter: drop-shadow(0 2px 0 rgba(0,0,0,.35)); }
+    .hud-chip.small .hud-ic { width: 26px; height: 26px; }
+    .hud-label { font-size: 12px; color: #d9d0ff; }
+    .hud-num { font-size: 18px; color: #ffffff; text-shadow: 0 2px 0 #2a1d45; font-variant-numeric: tabular-nums; }
+    .hud-unit { font-size: 12px; color: #d9d0ff; margin-left: -3px; }
+    .hud-ring { position: relative; width: 36px; height: 36px; }
+    .hud-ring svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+    .hud-ring .ring-bg { fill: #241a3d; stroke: #241a3d; stroke-width: 5; }
+    .hud-ring .ring-fg { fill: none; stroke: #5ee0a0; stroke-width: 5; stroke-linecap: round; stroke-dasharray: 100.5; stroke-dashoffset: 0; transition: stroke .2s; }
+    .hud-ic-in { position: absolute; inset: 6px; width: 24px; height: 24px; object-fit: contain; }
+    #timerChip.urgent .ring-fg { stroke: #ff6b6b; }
+    #timerChip.urgent { animation: urgentPulse .5s ease-in-out infinite; }
+    #timerChip.urgent .hud-num { color: #ff8f8f; }
+    @keyframes urgentPulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.07); } }
+    .wind-bar { position: relative; width: 70px; height: 10px; border-radius: 999px; background: #241a3d; border: 2px solid #2a1d45; overflow: hidden; }
+    .wind-bar .wind-mid { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: rgba(255,255,255,.5); }
+    .wind-bar .wind-l { position: absolute; right: 50%; top: 0; bottom: 0; width: 0; background: linear-gradient(270deg, #7fd8ff, #38bdf8); }
+    .wind-bar .wind-r { position: absolute; left: 50%; top: 0; bottom: 0; width: 0; background: linear-gradient(90deg, #7fd8ff, #38bdf8); }
+    .stat-row { display: flex; align-items: center; gap: 6px; }
+    .stat-ic { width: 28px; height: 28px; object-fit: contain; filter: drop-shadow(0 2px 0 rgba(0,0,0,.35)); }
+    .stat-bar { position: relative; flex: 1; height: 22px; border-radius: 999px; background: #241a3d; border: 3px solid #2a1d45; overflow: hidden; box-shadow: 0 2px 0 #2a1d45; }
+    .stat-bar.small { height: 18px; }
+    .stat-fill { position: absolute; left: 0; top: 0; bottom: 0; transition: width .3s ease; }
+    .stat-fill.hp { background: linear-gradient(180deg, #8ff0b8, #34c77b); }
+    .stat-fill.hp.mid { background: linear-gradient(180deg, #ffe08a, #f5b324); }
+    .stat-fill.hp.low { background: linear-gradient(180deg, #ff9d9d, #ef4444); }
+    .stat-fill.fuel { background: linear-gradient(180deg, #ffe7a3, #ffb020); }
+    .stat-fill::after { content: ''; position: absolute; left: 6px; right: 6px; top: 3px; height: 4px; border-radius: 4px; background: rgba(255,255,255,.45); }
+    .stat-txt { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; color: #fff; text-shadow: 0 1px 0 #2a1d45, 0 -1px 0 #2a1d45, 1px 0 0 #2a1d45, -1px 0 0 #2a1d45; }
+    .item-tile { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 6px 4px;
+      border-radius: 14px; border: 3px solid #2a1d45; box-shadow: 0 3px 0 #2a1d45; background: linear-gradient(180deg, #6a57b8, #4a3a8c); min-height: 64px; }
+    .item-tile:hover { filter: brightness(1.1); transform: translateY(-1px); }
+    .item-tile img { width: 36px; height: 36px; object-fit: contain; filter: drop-shadow(0 2px 0 rgba(0,0,0,.35)); }
+    .item-tile .key { position: absolute; top: -8px; left: -6px; width: 20px; height: 20px; border-radius: 999px; background: #ffd166; color: #2a1d45; border: 2px solid #2a1d45; font-size: 11px; display: flex; align-items: center; justify-content: center; }
+    .item-tile .nm { font-size: 11px; color: #fff; }
+    .item-empty { border-radius: 14px; border: 3px dashed rgba(217,208,255,.25); min-height: 64px; display: flex; align-items: center; justify-content: center; color: rgba(217,208,255,.35); font-size: 12px; }
+    #canvasWrap > div.absolute { border-radius: 14px !important; border: 3px solid #2a1d45 !important; background: rgba(42,29,69,.85) !important; box-shadow: 0 3px 0 rgba(42,29,69,.9); backdrop-filter: blur(4px); }
+    #shooterBanner { font-size: 16px !important; padding: 6px 16px !important; color: #ffd166 !important; }
   </style>
 </head>
 <body class="min-h-screen flex flex-col bg-[#0f172a]">
@@ -314,16 +360,24 @@
     <!-- Top HUD -->
     <div class="pixel-box px-3 py-2 flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2.5 flex-wrap">
-        <div id="phaseBadge" class="px-2.5 py-1 bg-indigo-600 border-2 border-slate-950 text-white text-xs font-extrabold">
-          ROUND 1 · 동시 조준
+        <div id="phaseBadge" class="hud-round">1라운드 · 동시 조준</div>
+        <div id="timerChip" class="hud-chip" title="남은 조준 시간">
+          <div class="hud-ring">
+            <svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="16" class="ring-bg"/><circle id="timerRing" cx="20" cy="20" r="16" class="ring-fg"/></svg>
+            <img src="/img/ic_timer.png" alt="" class="hud-ic-in" onerror="this.style.display='none'" />
+          </div>
+          <span id="timerText" class="hud-num">20.0</span><span class="hud-unit">초</span>
         </div>
-        <div class="px-2.5 py-1 bg-slate-900 border-2 border-slate-700 text-xs font-bold">
-          남은 시간 <span id="timerText" class="text-amber-300 font-extrabold text-sm tabular-nums ml-1">20.0s</span>
+        <div class="hud-chip" title="바람 (화살표 방향으로 포탄이 밀려요)">
+          <img src="/img/ic_wind.png" alt="" class="hud-ic" onerror="this.style.display='none'" />
+          <span class="hud-label">바람</span>
+          <span id="windText" class="hud-num">• 0</span>
+          <div class="wind-bar"><div id="windBarL" class="wind-l"></div><div class="wind-mid"></div><div id="windBarR" class="wind-r"></div></div>
         </div>
-        <div class="px-2.5 py-1 bg-slate-900 border-2 border-slate-700 text-xs font-bold">
-          바람 <span id="windText" class="text-cyan-300 font-extrabold ml-1">→ 0</span>
+        <div class="hud-chip" title="살아남은 탱크">
+          <img src="/img/ic_trophy.png" alt="" class="hud-ic" onerror="this.style.display='none'" />
+          <span id="aliveText" class="hud-num">생존 0명</span>
         </div>
-        <div id="aliveText" class="text-xs font-bold text-slate-300">생존 0명</div>
       </div>
 
       <!-- Firing Playback Controls (Host controls speed & next round) -->
@@ -373,7 +427,7 @@
               <div style="position:absolute;inset:8px;border-radius:999px;background:radial-gradient(circle,rgba(255,209,102,.85) 0%,rgba(255,143,199,.35) 50%,rgba(0,0,0,0) 72%);animation:winGlow 1.6s ease-in-out infinite"></div>
               <img id="winnerImg" alt="" style="position:relative;width:240px;height:auto;filter:drop-shadow(0 8px 0 rgba(42,29,69,.6));animation:winBounce 1s ease-in-out infinite" />
             </div>
-            <div style="display:inline-block;padding:2px 14px;border-radius:999px;background:#ffd166;color:#2a1d45;border:3px solid #2a1d45;font-size:15px">🏆 1등</div>
+            <div style="display:inline-block;padding:2px 14px;border-radius:999px;background:#ffd166;color:#2a1d45;border:3px solid #2a1d45;font-size:15px"><img src="/img/ic_trophy.png" alt="" style="height:22px;vertical-align:-5px;margin-right:4px" onerror="this.remove()" />1등</div>
             <div id="winnerName" style="font-size:46px;line-height:1.1;color:#fff;text-shadow:0 4px 0 #2a1d45,3px 0 0 #2a1d45,-3px 0 0 #2a1d45,0 -3px 0 #2a1d45;margin-top:4px"></div>
             <div id="winnerTank" style="font-size:20px;color:#ffd166;text-shadow:0 2px 0 #2a1d45"></div>
           </div>
@@ -390,19 +444,17 @@
     <div class="pixel-box p-3 grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
       <!-- Tank HP & Fuel -->
       <div class="lg:col-span-3 flex flex-col gap-1.5">
-        <div class="flex items-center justify-between text-xs">
-          <span id="myTankTitle" class="font-extrabold text-amber-300">-</span>
-          <span id="myHpText" class="font-extrabold text-emerald-400">HP 100/100</span>
+        <div class="flex items-center gap-2">
+          <img id="myTankFace" src="/img/tank_cannon.png" alt="" style="height:40px;filter:drop-shadow(0 2px 0 rgba(42,29,69,.6))" />
+          <span id="myTankTitle" class="text-amber-300" style="font-size:15px">-</span>
         </div>
-        <div class="w-full h-3 bg-slate-950 border-2 border-slate-700">
-          <div id="myHpBar" class="h-full bg-emerald-500 transition-all" style="width:100%"></div>
+        <div class="stat-row">
+          <img src="/img/ic_heal.png" alt="" class="stat-ic" onerror="this.style.display='none'" />
+          <div class="stat-bar"><div id="myHpBar" class="stat-fill hp" style="width:100%"></div><span id="myHpText" class="stat-txt">체력 100/100</span></div>
         </div>
-        <div class="flex items-center justify-between text-[11px] text-slate-300">
-          <span>이동 연료 (A/D)</span>
-          <span id="myFuelText" class="text-amber-300 font-bold">100%</span>
-        </div>
-        <div class="w-full h-2 bg-slate-950 border border-slate-700">
-          <div id="myFuelBar" class="h-full bg-amber-400 transition-all" style="width:100%"></div>
+        <div class="stat-row">
+          <img src="/img/ic_fuel.png" alt="" class="stat-ic" onerror="this.style.display='none'" />
+          <div class="stat-bar small"><div id="myFuelBar" class="stat-fill fuel" style="width:100%"></div><span class="stat-txt">연료 <span id="myFuelText">100%</span></span></div>
         </div>
       </div>
 
@@ -415,8 +467,9 @@
             <button id="btnAngUp" class="pixel-btn px-2 py-1 bg-slate-700 text-xs font-extrabold">▲ W</button>
             <button id="btnAngDn" class="pixel-btn px-2 py-1 bg-slate-700 text-xs font-extrabold">S ▼</button>
           </div>
-          <div class="text-xs font-extrabold text-cyan-300 tabular-nums">
-            각도 <span id="angleReadout">45°</span> · 발사 거리(파워) <span id="powerReadout" class="text-amber-300">55%</span>
+          <div class="flex items-center gap-2">
+            <div class="hud-chip small"><img src="/img/ic_aim.png" alt="" class="hud-ic" onerror="this.style.display='none'" /><span class="hud-label">각도</span><span id="angleReadout" class="hud-num">45°</span></div>
+            <div class="hud-chip small"><img src="/img/ic_bomb.png" alt="" class="hud-ic" onerror="this.style.display='none'" /><span class="hud-label">파워</span><span id="powerReadout" class="hud-num">55</span></div>
           </div>
         </div>
 

@@ -162,7 +162,9 @@ function serializeLobby(room) {
       tankId: p.tankId,
       team: p.team,
       ready: p.ready,
-      connected: p.connected
+      connected: p.connected,
+      isBot: !!p.isBot,
+      botLevel: p.botLevel || null
     }))
   };
 }
@@ -222,6 +224,86 @@ function spawnCrates(room, count) {
   }
 }
 
+// ==================== 컴퓨터 플레이어(연습용) ====================
+const BOT_LEVELS = {
+  easy:   { name: '쉬움',   angleErr: 7,   powerErr: 11 },
+  normal: { name: '보통',   angleErr: 3,   powerErr: 5 },
+  hard:   { name: '어려움', angleErr: 0.8, powerErr: 1.6 }
+};
+
+function createBot(room, level) {
+  const lv = BOT_LEVELS[level] ? level : 'normal';
+  const n = Array.from(room.players.values()).filter(p => p.isBot).length + 1;
+  const ids = Object.keys(TANKS);
+  const tankId = ids[Math.floor(Math.random() * ids.length)];
+  const teamCounts = new Array(room.settings.teamCount).fill(0);
+  for (const p of room.players.values()) teamCounts[p.team % room.settings.teamCount]++;
+  const team = teamCounts.indexOf(Math.min(...teamCounts));
+  const token = 'bot_' + makeToken();
+  const bot = {
+    token, socketId: null, name: `🤖컴퓨터${n}`, tankId, team,
+    ready: true, connected: true, isBot: true, botLevel: lv,
+    x: 200, y: 400, hp: 100, maxHp: 100, fuel: 100, angle: 45, power: 55,
+    alive: true, locked: false, items: [], activeItem: null, shieldActive: false, kills: 0, teamKills: 0
+  };
+  room.players.set(token, bot);
+  return bot;
+}
+
+// 포탄이 떨어질 x 위치 계산 (피해·지형 변화 없이 궤적만)
+function botLandingX(room, bot, angleDeg, power) {
+  const spec = TANKS[bot.tankId];
+  const rad = (angleDeg * Math.PI) / 180;
+  const speed = 175 + power * 5.6;
+  let x = bot.x + Math.cos(rad) * 18, y = bot.y - Math.sin(rad) * 18;
+  let vx = Math.cos(rad) * speed, vy = -Math.sin(rad) * speed;
+  const dt = 0.025;
+  for (let i = 0; i < 450; i++) {
+    vx += room.wind * spec.windMul * dt;
+    vy += GRAVITY * dt;
+    x += vx * dt; y += vy * dt;
+    if (x < -50 || x > WORLD_W + 50) return x;
+    if (y >= getTerrainY(room.terrain, Math.max(0, Math.min(WORLD_W - 1, Math.round(x))))) return x;
+  }
+  return x;
+}
+
+function botAimAndLock(room, bot) {
+  if (room.status !== 'aiming' || !bot.alive || bot.locked || !room.players.has(bot.token)) return;
+  const enemies = Array.from(room.players.values()).filter(t =>
+    t.alive && t.token !== bot.token && !(room.settings.mode === 'team' && t.team === bot.team));
+  if (enemies.length) {
+    // 가까운 적 위주로, 가끔은 다른 적도 노림
+    enemies.sort((a, b) => Math.abs(a.x - bot.x) - Math.abs(b.x - bot.x));
+    const target = enemies[Math.random() < 0.7 ? 0 : Math.floor(Math.random() * Math.min(3, enemies.length))];
+    const dir = target.x >= bot.x ? 1 : -1;
+    let best = { err: Infinity, angle: 45, power: 55 };
+    for (let a = 25; a <= 75; a += 5) {
+      const ang = dir > 0 ? a : 180 - a;
+      for (let pw = 10; pw <= 100; pw += 2) {
+        const err = Math.abs(botLandingX(room, bot, ang, pw) - target.x);
+        if (err < best.err) best = { err, angle: ang, power: pw };
+      }
+    }
+    const lv = BOT_LEVELS[bot.botLevel] || BOT_LEVELS.normal;
+    const rnd = () => (Math.random() * 2 - 1);
+    bot.angle = Math.max(0, Math.min(180, Math.round(best.angle + rnd() * lv.angleErr)));
+    bot.power = Math.max(10, Math.min(100, Math.round(best.power + rnd() * lv.powerErr)));
+  }
+  bot.locked = true;
+  io.to(room.code).emit('player:locked', { token: bot.token });
+  checkAllLocked(room);
+}
+
+function scheduleBotAiming(room) {
+  const turnMs = room.settings.turnTime * 1000;
+  for (const p of room.players.values()) {
+    if (!p.isBot || !p.alive) continue;
+    const delay = Math.min(turnMs - 1500, 1500 + Math.random() * 4000);
+    setTimeout(() => botAimAndLock(room, p), Math.max(500, delay));
+  }
+}
+
 function startAimingPhase(room) {
   if (room.aimTimeout) clearTimeout(room.aimTimeout);
   if (room.replayTimeout) clearTimeout(room.replayTimeout);
@@ -246,6 +328,7 @@ function startAimingPhase(room) {
   }
 
   io.to(room.code).emit('round:aiming', serializeGameState(room));
+  scheduleBotAiming(room);
 
   room.aimTimeout = setTimeout(() => {
     if (room.status === 'aiming') resolveFiringPhase(room);
@@ -564,7 +647,7 @@ function advanceAfterReplay(room, winnerTitle) {
 }
 
 function scheduleCleanupIfEmpty(room) {
-  const anyConnected = Array.from(room.players.values()).some(p => p.connected);
+  const anyConnected = Array.from(room.players.values()).some(p => p.connected && !p.isBot);
   if (anyConnected) {
     if (room.cleanupTimeout) {
       clearTimeout(room.cleanupTimeout);
@@ -574,7 +657,7 @@ function scheduleCleanupIfEmpty(room) {
   }
   if (!room.cleanupTimeout) {
     room.cleanupTimeout = setTimeout(() => {
-      const stillAny = Array.from(room.players.values()).some(p => p.connected);
+      const stillAny = Array.from(room.players.values()).some(p => p.connected && !p.isBot);
       if (!stillAny) {
         if (room.aimTimeout) clearTimeout(room.aimTimeout);
         if (room.replayTimeout) clearTimeout(room.replayTimeout);
@@ -720,9 +803,25 @@ io.on('connection', (socket) => {
     const ctx = getCtx();
     if (!ctx) return;
     if (ctx.room.hostToken !== ctx.player.token) return;
-    if (!ctx.room.players.has(targetToken)) return;
+    const tgt = ctx.room.players.get(targetToken);
+    if (!tgt || tgt.isBot) return;
     ctx.room.hostToken = targetToken;
     broadcastLobby(ctx.room);
+  });
+
+  // 방장이 컴퓨터 플레이어 추가 (연습용)
+  socket.on('room:addBot', ({ level, count } = {}, cb) => {
+    const ctx = getCtx();
+    if (!ctx) return;
+    const { room, player } = ctx;
+    if (room.hostToken !== player.token) return cb && cb({ ok: false, error: '방장만 컴퓨터를 추가할 수 있습니다.' });
+    if (room.status !== 'lobby') return cb && cb({ ok: false, error: '대기실에서만 추가할 수 있습니다.' });
+    const n = Math.max(1, Math.min(10, Number(count) || 1));
+    let added = 0;
+    for (let i = 0; i < n && room.players.size < MAX_PLAYERS; i++) { createBot(room, level); added++; }
+    if (!added) return cb && cb({ ok: false, error: '방 인원이 가득 찼습니다.' });
+    broadcastLobby(room);
+    cb && cb({ ok: true, added });
   });
 
   // 방장이 대기실에서 학생을 강퇴
